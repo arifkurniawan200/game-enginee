@@ -28,5 +28,9 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Kustomisasi **Bentuk Bidak** (`classic`, `pawn`, `star`, `diamond`, `hex`) & **Ikon Bidak** (`123`, `🚀`, `🐱`, `🦊`, `🤖`, `👾`, `👑`, `⚡`, `🔥`, `💎`) per pemain di `MATCH_SETUP` dengan live preview di TV & HP
   - Deteksi otomatis momen **Makan Bidak Lawan (`CAPTURE` / `VICTIM`)** dan **Lolos dari Kejaran / Melompati Lawan (`ESCAPE` / `ESCAPE_MISS`)**
   - Banner reaksi emoticon instan di HP (dikirim via binary `0x03`) + **Comic Speech Bubble** besar yang muncul & melayang di atas papan TV
+- [ ] **Step 9 — Game Baru: Turbo Kart Party (4-Player Arcade Racing) & Smart Windows LAN IP** (`docs/TURBO_KART_PLAN.md`)
+  - Perbaikan `src/config.js` agar melewati adapter virtual Windows (WSL/VirtualBox/VMware/Docker) dan mencetak semua kandidat IP
+  - Implementasi `games/turbo-kart/` (Main Menu, Garage Setup, 3 Sirkuit, 3 Tipe Kart, Auto-Gas + Drift + 4 Item Box, AI Bot pembalap, Podium, & Multi-touch `kart-pad`)
+
 
 
