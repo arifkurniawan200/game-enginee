@@ -34,6 +34,11 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Implementasi `games/turbo-kart/manifest.json` & `public/games/turbo-kart/host.js` (Adaptive 1P/2P/4P Split-Screen 3D, Main Menu Quick Race & Turnamen Custom Rules, 3D Showroom Garage, 3 Dunia Sirkuit 3D Metro/Sunset/Cyber, Drift Mini-Turbo, 4 Item Box, AI Bot pembalap, Klasemen Antar Ronde, & Podium)
   - Multi-touch `kart-pad` persisten di `public/core/controllerEngine.js` (Auto-Gas, setir ◀/▶, Tahan Drift, Pakai Item, & Reaksi Emote)
   - Terverifikasi E2E & unit test untuk Three.js vendor route, 2P split-screen, Mini-Turbo Drift, hit reaction, dan seri Turnamen 3 ronde
+- [x] **Step 10 — Render Cloud Deployment Readiness (`render.yaml`, Auto HTTPS QR, & WS Heartbeat)**
+  - Tambah `render.yaml` Blueprint (region `singapore`, `/health` check) & `engines.node >= 20` di `package.json`
+  - Auto-detect `PUBLIC_URL` / `RENDER_EXTERNAL_URL` / `x-forwarded-proto` + `host` untuk QR Code HTTPS di `src/core/server.js`
+  - Tambah WebSocket `ping`/`pong` keep-alive (25 detik) dan endpoint `/health`
+
 
 
 

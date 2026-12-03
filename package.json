@@ -8,6 +8,9 @@
     "start": "node src/core/server.js",
     "dev": "node --watch src/core/server.js"
   },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "dependencies": {
     "qrcode": "^1.5.4",
     "three": "^0.187.0",

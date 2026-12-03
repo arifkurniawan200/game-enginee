@@ -33,9 +33,39 @@ async function serveFile(res, filePath) {
   }
 }
 
+/**
+ * Resolves the public base URL used for QR codes:
+ * - In cloud (Render / Reverse Proxy): uses PUBLIC_URL, RENDER_EXTERNAL_URL, or x-forwarded-proto + host.
+ * - On local LAN (localhost): automatically falls back to detected LAN Wi-Fi IP so phones can scan.
+ */
+function resolveBaseUrl(req, fallbackLanUrl) {
+  if (process.env.PUBLIC_URL) {
+    return process.env.PUBLIC_URL.replace(/\/+$/, '');
+  }
+  if (process.env.RENDER_EXTERNAL_URL) {
+    return process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '');
+  }
+
+  const rawHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host || '';
+  const host = String(rawHost).split(',')[0].trim();
+  const isLocalHost =
+    !host ||
+    host.startsWith('localhost') ||
+    host.startsWith('127.0.0.1') ||
+    host.startsWith('[::1]');
+
+  if (!isLocalHost) {
+    const rawProto = req?.headers?.['x-forwarded-proto'] || 'http';
+    const proto = String(rawProto).split(',')[0].trim();
+    return `${proto}://${host}`;
+  }
+
+  return fallbackLanUrl;
+}
+
 async function bootstrap() {
   const localIp = getLocalIp();
-  const baseUrl = `http://${localIp}:${PORT}`;
+  const fallbackLanUrl = `http://${localIp}:${PORT}`;
 
   const gameRegistry = new GameRegistry();
   await gameRegistry.loadAll();
@@ -45,6 +75,18 @@ async function bootstrap() {
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = reqUrl.pathname;
+
+    // Healthcheck endpoint for Render / cloud load balancers
+    if (pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(
+        JSON.stringify({
+          status: 'ok',
+          games: gameRegistry.listManifests().length,
+          rooms: roomManager.rooms.size,
+        })
+      );
+    }
 
     // Clean routes
     if (pathname === '/' || pathname === '/host') {
@@ -66,7 +108,7 @@ async function bootstrap() {
 
     // Dynamic QR Code SVG endpoint
     if (pathname === '/api/qr') {
-      const target = reqUrl.searchParams.get('url') || baseUrl;
+      const target = reqUrl.searchParams.get('url') || resolveBaseUrl(req, fallbackLanUrl);
       try {
         const svg = await QRCode.toString(target, {
           type: 'svg',
@@ -100,11 +142,34 @@ async function bootstrap() {
   // Low-latency WebSocket server: disable perMessageDeflate to avoid compression overhead
   const wss = new WebSocketServer({ server, perMessageDeflate: false });
 
-  wss.on('connection', (ws) => {
+  // Cloud proxy keep-alive heartbeat (prevents Render/Cloudflare 30-60s idle WS disconnect)
+  const heartbeatInterval = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) {
+        ws.terminate();
+        continue;
+      }
+      ws.isAlive = false;
+      ws.ping();
+    }
+  }, 25000);
+
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
+
+  wss.on('connection', (ws, req) => {
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+
     // Disable Nagle's algorithm on underlying TCP socket for immediate packet dispatch
     if (ws._socket && typeof ws._socket.setNoDelay === 'function') {
       ws._socket.setNoDelay(true);
     }
+
+    const clientBaseUrl = resolveBaseUrl(req, fallbackLanUrl);
 
     ws.on('message', (data, isBinary) => {
       if (isBinary) {
@@ -126,7 +191,7 @@ async function bootstrap() {
 
       switch (msg.type) {
         case MSG.CREATE_ROOM:
-          roomManager.createRoom(ws, baseUrl);
+          roomManager.createRoom(ws, clientBaseUrl);
           break;
         case MSG.JOIN_ROOM:
           roomManager.joinRoom(ws, msg.roomId, msg.nickname);
@@ -155,13 +220,14 @@ async function bootstrap() {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
+    const publicBase = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || fallbackLanUrl;
     const ips = getAllLocalIps();
     console.log('');
     console.log('==================================================');
     console.log('  🎮 Low-Latency Party Game Engine Running!');
     console.log(`  🖥️  Host Screen : http://localhost:${PORT}/host`);
-    console.log(`  📱 Mobile LAN  : ${baseUrl}/join`);
-    if (ips.length > 1) {
+    console.log(`  📱 Join URL    : ${publicBase}/join`);
+    if (!process.env.RENDER_EXTERNAL_URL && ips.length > 1) {
       console.log('  🌐 IP Terdeteksi:');
       for (const c of ips) {
         console.log(`     - ${c.name}: http://${c.address}:${PORT}/join${c.address === localIp ? '  (Dipilih untuk QR)' : ''}`);
