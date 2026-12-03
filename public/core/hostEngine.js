@@ -1,6 +1,6 @@
 import { ACTION, BIN_OP, EMOTES, MSG } from '/shared/protocol.js';
 import { soundFx } from '/core/soundFx.js';
-import { getGameLogoSvg } from '/core/gameBranding.js';
+import { GAME_BRANDS, getGameLogoSvg } from '/core/gameBranding.js';
 
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
@@ -13,6 +13,7 @@ const gameListEl = document.getElementById('game-list');
 const selectedGameTitleEl = document.getElementById('selected-game-title');
 const selectedGameDescEl = document.getElementById('selected-game-desc');
 const selectedGameIconEl = document.getElementById('selected-game-icon');
+const selectedGameMetaEl = document.getElementById('selected-game-meta');
 const partyLeaderBannerEl = document.getElementById('party-leader-banner');
 const playerListEl = document.getElementById('player-list');
 const playerCountEl = document.getElementById('player-count');
@@ -56,23 +57,49 @@ function escapeHtml(str) {
 
 function renderGames() {
   const activeGame = availableGames.find((g) => g.id === selectedGameId) || availableGames[0];
+  const activeBrand = activeGame ? GAME_BRANDS[activeGame.id] : null;
   selectedGameTitleEl.textContent = activeGame ? activeGame.name : 'Belum ada game';
   selectedGameDescEl.textContent = activeGame?.description || '';
+  if (selectedGameMetaEl) {
+    if (activeBrand) {
+      selectedGameMetaEl.textContent = `${activeBrand.tag} · ${activeBrand.players}`;
+      selectedGameMetaEl.classList.remove('hidden');
+    } else {
+      selectedGameMetaEl.classList.add('hidden');
+    }
+  }
   if (selectedGameIconEl) {
-    selectedGameIconEl.innerHTML = activeGame ? getGameLogoSvg(activeGame.id, 'w-11 h-11') : '🎮';
+    selectedGameIconEl.innerHTML = activeGame ? getGameLogoSvg(activeGame.id, 'w-12 h-12 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]') : '🎮';
+    if (activeBrand) {
+      selectedGameIconEl.style.borderColor = activeBrand.primary;
+      selectedGameIconEl.style.boxShadow = `0 8px 0 rgba(2,6,23,0.85), 0 0 28px -4px ${activeBrand.primary}66, inset 0 1px 0 rgba(255,255,255,0.28)`;
+    }
   }
 
   gameListEl.innerHTML = '';
   for (const game of availableGames) {
     const isSelected = game.id === selectedGameId;
+    const brand = GAME_BRANDS[game.id];
     const pill = document.createElement('button');
     pill.type = 'button';
-    pill.className = `px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-2 ${
+    pill.className = `group relative rounded-2xl px-3 py-2 text-left border transition-all duration-150 cursor-pointer flex items-center gap-2.5 overflow-hidden ${
       isSelected
-        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
-        : 'bg-white/5 text-indigo-100 border-white/15 hover:bg-white/10'
+        ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-400 text-slate-950 border-amber-200 shadow-[0_4px_0_#b45309,0_10px_22px_rgba(245,158,11,0.35),inset_0_1px_0_rgba(255,255,255,0.7)] -translate-y-0.5'
+        : 'bg-gradient-to-b from-slate-800/80 to-slate-950/95 text-indigo-100 border-white/15 shadow-[0_4px_0_rgba(2,6,23,0.85),inset_0_1px_0_rgba(255,255,255,0.14)] hover:border-cyan-400/50 hover:-translate-y-0.5 active:translate-y-0.5'
     }`;
-    pill.innerHTML = `${getGameLogoSvg(game.id, 'w-5 h-5 shrink-0')}<span>${escapeHtml(game.name)}</span>`;
+    pill.innerHTML = `
+      <span class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+        isSelected ? 'bg-slate-950/15' : 'bg-slate-950/70 border border-white/10'
+      }">
+        ${getGameLogoSvg(game.id, 'w-6 h-6 shrink-0')}
+      </span>
+      <span class="min-w-0 flex-1 leading-tight">
+        <span class="block text-[11px] font-black truncate">${escapeHtml(game.name)}</span>
+        <span class="block text-[9px] font-bold uppercase tracking-wider truncate ${
+          isSelected ? 'text-slate-900/75' : 'text-indigo-300/70'
+        }">${escapeHtml(brand?.players || `${game.minPlayers || 1}+P`)}</span>
+      </span>
+    `;
     pill.addEventListener('click', () => {
       selectedGameId = game.id;
       sendJson({ type: MSG.SELECT_GAME, gameId: game.id });
@@ -113,7 +140,7 @@ function renderPartyLeaderBanner(connectedList) {
       <span class="text-base">👑</span>
       <span class="text-amber-300 uppercase tracking-wider text-[11px]">Raja Pesta:</span>
       <span class="text-white font-black truncate">${escapeHtml(king.player.nickname)}</span>
-      <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+      <span class="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-[0_2px_0_#b45309]">
         🏆 ${king.trophies} · ${king.points} PTS
       </span>
     </div>
@@ -137,10 +164,11 @@ function renderPlayers() {
     const p = connectedList[i];
     if (p) {
       const card = document.createElement('div');
-      card.className = `player-card-enter relative rounded-2xl p-3.5 bg-slate-950/65 backdrop-blur-sm border-2 shadow-lg flex flex-col items-center text-center gap-2 min-h-[136px] justify-center transition-opacity ${
-        p.offline ? 'opacity-65' : ''
+      card.className = `player-card-enter player-card-3d relative rounded-2xl p-3.5 border-2 flex flex-col items-center text-center gap-2 min-h-[144px] justify-center overflow-hidden ${
+        p.offline ? 'opacity-70' : ''
       }`;
       card.style.borderColor = p.color;
+      card.style.boxShadow = `0 7px 0 color-mix(in srgb, ${p.color} 42%, #020617), 0 18px 34px rgba(0,0,0,0.68), 0 0 24px -8px ${p.color}66, inset 0 1px 0 rgba(255,255,255,0.24)`;
 
       const initial = escapeHtml((p.nickname || 'P').charAt(0).toUpperCase());
       const safeName = escapeHtml(p.nickname);
@@ -152,29 +180,32 @@ function renderPlayers() {
 
       const statusDotClass = p.offline
         ? 'bg-amber-400 animate-pulse shadow-[0_0_8px_#fbbf24]'
-        : 'bg-emerald-400 shadow-[0_0_6px_#34d399]';
+        : 'bg-emerald-400 shadow-[0_0_8px_#34d399]';
 
       const statusBadge = p.offline
-        ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/25 text-amber-200 border border-amber-400/50">Reconnecting...</span>`
-        : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-            isLeader ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-indigo-100'
-          }">${isLeader ? 'Remote Store' : 'Controller Siap'}</span>`;
+        ? `<span class="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-500/25 text-amber-200 border border-amber-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">Reconnecting...</span>`
+        : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+            isLeader
+              ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 shadow-[0_2px_0_#b45309]'
+              : 'bg-white/10 text-indigo-100 border border-white/15'
+          }">${isLeader ? '★ Remote Store' : 'Siap Main'}</span>`;
 
       card.innerHTML = `
-        <span class="absolute top-2 left-2.5 text-[11px] font-black opacity-85">P${p.slot + 1}${isLeader ? ' ★' : ''}</span>
-        <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full ${statusDotClass}"></span>
+        <div class="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-24 h-12 rounded-full blur-xl opacity-35" style="background:${p.color}"></div>
+        <span class="absolute top-2 left-2.5 px-1.5 py-0.5 rounded-md bg-slate-950/75 border border-white/10 text-[10px] font-black tracking-wide text-white/90">P${p.slot + 1}${isLeader ? ' ★' : ''}</span>
+        <span class="absolute top-2.5 right-2.5 w-2.5 h-2.5 rounded-full ${statusDotClass}"></span>
         ${
           showEmote
-            ? `<div class="absolute -top-3 right-2 px-2 py-0.5 rounded-full bg-white text-base shadow-lg animate-bounce">${emote.emoji}</div>`
+            ? `<div class="absolute -top-2.5 right-2 z-10 px-2 py-0.5 rounded-full bg-white text-base shadow-lg animate-bounce">${emote.emoji}</div>`
             : ''
         }
-        <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl font-black text-slate-950 mt-1 shadow-md" style="background:${p.color}">
-          ${initial}
+        <div class="avatar-orb-3d w-12 h-12 rounded-full flex items-center justify-center text-xl font-black text-slate-950 mt-1 border-2 border-white/50" style="background:radial-gradient(circle at 30% 25%, #ffffffaa 0%, ${p.color} 45%, color-mix(in srgb, ${p.color} 65%, #000) 100%)">
+          <span class="relative z-10 drop-shadow-[0_1px_1px_rgba(255,255,255,0.5)]">${initial}</span>
         </div>
-        <span class="font-extrabold text-sm text-white truncate w-full px-1">${safeName}</span>
+        <span class="font-black text-sm text-white truncate w-full px-1 drop-shadow">${safeName}</span>
         ${
           hasScore
-            ? `<div class="flex items-center gap-1.5 text-[10px] font-black text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-full">
+            ? `<div class="flex items-center gap-1.5 text-[10px] font-black text-amber-300 bg-amber-500/15 border border-amber-400/35 px-2.5 py-0.5 rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
                 <span>🏆 ${score.trophies}</span>
                 <span class="opacity-50">·</span>
                 <span>${score.points} PTS</span>
@@ -182,13 +213,13 @@ function renderPlayers() {
             : ''
         }
         ${statusBadge}
-        <div class="flex items-center gap-1 mt-0.5">
+        <div class="flex items-center gap-1.5 mt-0.5">
           ${
             !isLeader
-              ? `<button type="button" data-promote-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-amber-400/15 hover:bg-amber-400/30 text-amber-200 border border-amber-400/30 transition cursor-pointer" title="Jadikan Remote Store Leader">★ Leader</button>`
+              ? `<button type="button" data-promote-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-amber-400/15 hover:bg-amber-400/30 text-amber-200 border border-amber-400/35 shadow-[0_2px_0_rgba(0,0,0,0.45)] transition cursor-pointer" title="Jadikan Remote Store Leader">★ Leader</button>`
               : ''
           }
-          <button type="button" data-kick-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 transition cursor-pointer" title="Keluarkan pemain ini">✕ Kick</button>
+          <button type="button" data-kick-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/35 shadow-[0_2px_0_rgba(0,0,0,0.45)] transition cursor-pointer" title="Keluarkan pemain ini">✕ Kick</button>
         </div>
       `;
       card.querySelector('[data-promote-slot]')?.addEventListener('click', (e) => {
@@ -203,10 +234,10 @@ function renderPlayers() {
     } else {
       const empty = document.createElement('div');
       empty.className =
-        'rounded-2xl p-3.5 border-2 border-dashed border-white/15 bg-white/5 flex flex-col items-center justify-center text-center gap-1 min-h-[136px]';
+        'slot-pad-3d relative rounded-2xl p-3.5 flex flex-col items-center justify-center text-center gap-2 min-h-[144px] overflow-hidden';
       empty.innerHTML = `
-        <span class="text-xl font-light text-white/30">+</span>
-        <span class="text-xs font-semibold text-indigo-200/60">Slot P${i + 1}</span>
+        <span class="w-9 h-9 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center text-lg font-light text-indigo-200/40 shadow-inner">+</span>
+        <span class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-200/45">Slot P${i + 1}</span>
       `;
       playerListEl.appendChild(empty);
     }
