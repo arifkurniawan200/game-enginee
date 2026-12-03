@@ -42,6 +42,12 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Peningkatan fisika belok & kamera 3D di `public/games/turbo-kart/host.js`: exponential steering ramp (`steerCurrent`), drift lateral slip, soft barrier gliding, smooth chase camera damping (`camAngle`/`camX`/`camZ`/`camFov`), visual kart roll & belok roda depan, serta aksi `SET_STEER_SENS` per pemain (`0.60×–1.40×`)
   - Redesain racing pad `kart-pad` di `public/controller.html` & `public/core/controllerEngine.js` menjadi full-screen fixed horizontal overlay (`.kart-fixed-pad` + auto rotate 90° saat HP tegak) dengan tombol terkunci absolut di tepi bawah & banner reaksi melayang (`position: absolute`) sehingga tombol tidak pernah bergeser
   - Tambah modal **⚙️ Custom Controller** (bisa diakses di Garage & live saat balapan, tersimpan di `localStorage`): sensitivitas belok, tukar tangan (Normal/Kidal), layout tombol aksi (Sejajar Gamepad / Vertikal), orientasi (Paksa Horizontal 90° / Auto), ukuran tombol, tinggi bawah, jarak tepi, spasi tombol, dan Reset Default
+- [x] **Step 12 — Turbo Kart 3D Rich Roadside Scenery & Landmarks (Layer 1–3)**
+  - Tambah Layer 1 Track-Edge di `public/games/turbo-kart/host.js`: lampu jalan berirama, *corner guardrails*, *tire stack* di tikungan tajam, *chevron arrow sign* otomatis mengikuti kelengkungan spline, gerbang Boost Pad bercahaya, tribun penonton warna-warni, & papan sponsor (`TURBO KART 3D`, `HOLD DRIFT!`, `NITRO BOOST >>`)
+  - Upgrade Layer 2 & 3 per dunia dengan shared geometry/material agar tetap ringan 60fps:
+    - **Metro City**: gedung berjendela bercahaya + antena merah, pohon taman, semak, hidran, & **Skybridge** melintasi trek
+    - **Sunset Beach**: pohon palem berbatang melengkung + kelapa, payung pantai, papan selancar, batu karang, **Mercusuar berputar**, & **perahu layar** berlayar di laut
+    - **Cyber Canyon**: gugusan **kristal neon**, tebing batu gelap, terowongan **Laser Gates**, & **Obelisk Reaktor Hologram** berputar
 
 
 
