@@ -1320,7 +1320,7 @@ function updateKartRaceHudInPlace(state) {
     if (item) {
       itemBtn.disabled = false;
       itemBtn.className =
-        'kart-pad-btn rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-200 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_6px_0_#b45309] px-2 text-center';
+        'kart-pad-btn rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-100 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_0_24px_rgba(251,191,36,0.65),0_6px_0_#b45309] animate-pulse px-2 text-center';
       itemIconEl.textContent = item.icon;
       itemLabelEl.textContent = item.name;
     } else {
@@ -1421,6 +1421,9 @@ function renderKartPad() {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <div id="kart-race-emotes" class="flex items-center gap-1"></div>
+          <button id="kart-horn-btn" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/40 text-[11px] font-black text-amber-200 active:scale-95" title="Bunyikan Klakson">
+            📣
+          </button>
           <button id="kart-custom-btn" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-black text-amber-300 active:scale-95">
             ⚙️ Custom
           </button>
@@ -1478,6 +1481,12 @@ function renderKartPad() {
       e.preventDefault();
       navigator.vibrate?.(18);
       sendBinaryInput(ACTION.ACTION, 1);
+    });
+
+    pad.querySelector('#kart-horn-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(20);
+      sendPlayerAction({ kind: 'HORN' });
     });
 
     pad.querySelector('#kart-custom-btn').addEventListener('pointerdown', (e) => {
@@ -2225,6 +2234,404 @@ function renderReactionPad() {
   dynamicPad.appendChild(tapBtn);
 }
 
+function renderDrawPad() {
+  const state = ludoState || {};
+  const isLeader = Boolean(myPlayer?.isLeader);
+
+  if (state.phase === 'GAME_OVER') {
+    const isWin = state.winnerSlot === myPlayer?.slot;
+    dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+    dynamicPad.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">${isWin ? '🎨🏆' : '🏁'}</div>
+      <h2 class="text-xl font-black text-white">${isWin ? 'JUARA TEBAK GAMBAR!' : `${state.winnerName} Menang!`}</h2>
+      <p class="text-xs text-amber-300 font-bold">Total Skor Kamu: ${state.myScore ?? 0} PTS</p>
+    `;
+    if (isLeader) {
+      const rematchBtn = document.createElement('button');
+      rematchBtn.type = 'button';
+      rematchBtn.className = 'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950';
+      rematchBtn.textContent = '🔁 MAIN LAGI (REMATCH)';
+      rematchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'REMATCH' });
+      });
+      const storeBtn = document.createElement('button');
+      storeBtn.type = 'button';
+      storeBtn.className = 'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white';
+      storeBtn.textContent = '🏠 KEMBALI KE STORE GAME';
+      storeBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+      card.append(rematchBtn, storeBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  if (state.phase === 'ROUND_END') {
+    dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+    dynamicPad.innerHTML = `
+      <div class="bg-slate-950/85 border-2 border-cyan-400 rounded-3xl p-6 text-center space-y-2 shadow-xl">
+        <p class="text-xs font-black text-cyan-300">RONDE ${state.round || 1}/${state.maxRounds || 4} SELESAI</p>
+        <p class="text-2xl font-black text-amber-300">${state.secretWord || '---'}</p>
+        <p class="text-xs text-slate-300">Skor Kamu: <strong>${state.myScore ?? 0} PTS</strong></p>
+      </div>
+    `;
+    return;
+  }
+
+  // Artist Touch Canvas (preserve strokes on score updates!)
+  if (state.isArtist) {
+    const existing = document.getElementById('draw-artist-pad');
+    if (existing && existing.dataset.round === String(state.round || 1)) {
+      const scEl = document.getElementById('draw-artist-score');
+      if (scEl) scEl.textContent = `${state.myScore ?? 0} PTS`;
+      return;
+    }
+
+    dynamicPad.className = 'flex-1 flex flex-col justify-between max-w-md w-full mx-auto gap-2 py-1';
+    dynamicPad.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.id = 'draw-artist-pad';
+    wrap.dataset.round = String(state.round || 1);
+    wrap.className = 'flex-1 flex flex-col gap-2';
+    wrap.innerHTML = `
+      <div class="flex items-center justify-between bg-slate-950/85 border border-amber-400/50 rounded-2xl px-3.5 py-2 text-xs">
+        <span>🎨 GAMBAR: <strong class="text-amber-300 text-sm">${state.secretWord || '...'}</strong></span>
+        <span id="draw-artist-score" class="font-black text-cyan-300">${state.myScore ?? 0} PTS</span>
+      </div>
+      <canvas id="draw-touch-canvas" width="480" height="320" class="w-full flex-1 min-h-[210px] rounded-2xl bg-slate-950 border-2 border-cyan-400/60 touch-none"></canvas>
+      <div class="flex items-center justify-between gap-2">
+        <div id="draw-color-swatches" class="flex items-center gap-1.5"></div>
+        <button id="draw-clear-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-black bg-rose-500/20 border border-rose-400/50 text-rose-200">🗑️ Hapus</button>
+      </div>
+    `;
+    dynamicPad.appendChild(wrap);
+
+    const drawCanvas = wrap.querySelector('#draw-touch-canvas');
+    const dCtx = drawCanvas.getContext('2d');
+    let brushColor = '#22d3ee';
+    const colors = ['#22d3ee', '#f43f5e', '#a3e635', '#facc15', '#ffffff'];
+    const swatchBox = wrap.querySelector('#draw-color-swatches');
+    colors.forEach((col, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `w-8 h-8 rounded-full border-2 ${i === 0 ? 'border-white scale-110' : 'border-white/30'}`;
+      b.style.background = col;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        brushColor = col;
+        swatchBox.querySelectorAll('button').forEach((x) => {
+          x.classList.remove('border-white', 'scale-110');
+          x.classList.add('border-white/30');
+        });
+        b.classList.add('border-white', 'scale-110');
+      });
+      swatchBox.appendChild(b);
+    });
+
+    wrap.querySelector('#draw-clear-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+      sendPlayerAction({ kind: 'DRAW_CLEAR' });
+    });
+
+    let drawing = false;
+    let lastPt = null;
+    const getNorm = (e) => {
+      const rect = drawCanvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+        y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))),
+      };
+    };
+    drawCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      drawCanvas.setPointerCapture?.(e.pointerId);
+      drawing = true;
+      lastPt = getNorm(e);
+    });
+    drawCanvas.addEventListener('pointermove', (e) => {
+      if (!drawing || !lastPt) return;
+      e.preventDefault();
+      const pt = getNorm(e);
+      dCtx.strokeStyle = brushColor;
+      dCtx.lineWidth = 4;
+      dCtx.lineCap = 'round';
+      dCtx.beginPath();
+      dCtx.moveTo(lastPt.x * drawCanvas.width, lastPt.y * drawCanvas.height);
+      dCtx.lineTo(pt.x * drawCanvas.width, pt.y * drawCanvas.height);
+      dCtx.stroke();
+      sendPlayerAction({ kind: 'DRAW_STROKE', x0: lastPt.x, y0: lastPt.y, x1: pt.x, y1: pt.y, color: brushColor, size: 7 });
+      lastPt = pt;
+    });
+    const endDraw = () => {
+      drawing = false;
+      lastPt = null;
+    };
+    drawCanvas.addEventListener('pointerup', endDraw);
+    drawCanvas.addEventListener('pointercancel', endDraw);
+    return;
+  }
+
+  // Guesser View (preserve input focus across updates)
+  const existingG = document.getElementById('draw-guesser-pad');
+  if (
+    existingG &&
+    existingG.dataset.round === String(state.round || 1) &&
+    existingG.dataset.showChoices === String(Boolean(state.showChoices)) &&
+    existingG.dataset.guessed === String(Boolean(state.alreadyGuessed))
+  ) {
+    const scEl = document.getElementById('draw-guesser-score');
+    if (scEl) scEl.textContent = `${state.myScore ?? 0} PTS`;
+    return;
+  }
+
+  dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+  dynamicPad.innerHTML = '';
+  const gWrap = document.createElement('div');
+  gWrap.id = 'draw-guesser-pad';
+  gWrap.dataset.round = String(state.round || 1);
+  gWrap.dataset.showChoices = String(Boolean(state.showChoices));
+  gWrap.dataset.guessed = String(Boolean(state.alreadyGuessed));
+  gWrap.className = 'bg-slate-950/85 border border-white/15 rounded-3xl p-5 space-y-3 shadow-xl';
+
+  if (state.alreadyGuessed) {
+    gWrap.innerHTML = `
+      <div class="text-center space-y-2 py-4">
+        <div class="text-4xl">🎉</div>
+        <p class="text-lg font-black text-emerald-300">TEBAKAN KAMU BENAR!</p>
+        <p id="draw-guesser-score" class="text-xs font-black text-amber-300">${state.myScore ?? 0} PTS</p>
+      </div>
+    `;
+    dynamicPad.appendChild(gWrap);
+    return;
+  }
+
+  gWrap.innerHTML = `
+    <div class="flex items-center justify-between text-xs">
+      <span class="font-bold text-cyan-300">🎨 ${state.artistName || 'Pelukis'} Menggambar (${state.wordLength || '?'} huruf)</span>
+      <span id="draw-guesser-score" class="font-black text-amber-300">${state.myScore ?? 0} PTS</span>
+    </div>
+    <form id="draw-guess-form" class="flex items-center gap-2">
+      <input id="draw-guess-input" type="text" maxlength="24" placeholder="Ketik tebakan..." class="flex-1 min-w-0 bg-slate-900 border border-white/25 rounded-2xl px-3.5 py-3 text-sm font-bold text-white uppercase focus:outline-none focus:border-amber-400" />
+      <button type="submit" class="px-4 py-3 rounded-2xl font-black text-xs bg-amber-400 text-slate-950 shrink-0">TEBAK</button>
+    </form>
+  `;
+  const form = gWrap.querySelector('#draw-guess-form');
+  const inp = gWrap.querySelector('#draw-guess-input');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = inp.value.trim();
+    if (!val) return;
+    sendPlayerAction({ kind: 'GUESS', text: val });
+    inp.value = '';
+  });
+
+  if (state.showChoices && Array.isArray(state.choices) && state.choices.length > 0) {
+    const cGrid = document.createElement('div');
+    cGrid.className = 'grid grid-cols-2 gap-2 pt-1';
+    for (const word of state.choices) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'py-3 px-2 rounded-2xl text-xs font-black bg-white/10 border border-cyan-400/40 text-cyan-100 active:scale-95';
+      b.textContent = word;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(14);
+        sendPlayerAction({ kind: 'GUESS', text: word });
+      });
+      cGrid.appendChild(b);
+    }
+    gWrap.appendChild(cGrid);
+  }
+  dynamicPad.appendChild(gWrap);
+}
+
+function renderTriviaPad() {
+  const state = ludoState || {};
+  const isLeader = Boolean(myPlayer?.isLeader);
+  dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+  dynamicPad.innerHTML = '';
+
+  if (state.phase === 'GAME_OVER') {
+    const isWin = state.winnerSlot === myPlayer?.slot;
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">${isWin ? '🧠🏆' : '🏁'}</div>
+      <h2 class="text-xl font-black text-white">${isWin ? 'KAMU PALING JENIUS!' : `${state.winnerName} Juara Kuis!`}</h2>
+      <p class="text-xs text-amber-300 font-bold">Total Skor Kamu: ${state.myScore ?? 0} PTS</p>
+    `;
+    if (isLeader) {
+      const rematchBtn = document.createElement('button');
+      rematchBtn.type = 'button';
+      rematchBtn.className = 'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950';
+      rematchBtn.textContent = '🔁 KUIS ULANG (REMATCH)';
+      rematchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'REMATCH' });
+      });
+      const storeBtn = document.createElement('button');
+      storeBtn.type = 'button';
+      storeBtn.className = 'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white';
+      storeBtn.textContent = '🏠 KEMBALI KE STORE GAME';
+      storeBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+      card.append(rematchBtn, storeBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  const hud = document.createElement('div');
+  hud.className = 'flex items-center justify-between bg-slate-950/80 border border-white/15 rounded-2xl px-4 py-2.5 text-xs';
+  hud.innerHTML = `
+    <span class="font-black text-cyan-300">SOAL ${state.round || 1}/${state.maxRounds || 7}</span>
+    <span class="font-black text-amber-300">${state.myScore ?? 0} PTS ${state.myStreak >= 2 ? `🔥×${state.myStreak}` : ''}</span>
+  `;
+  dynamicPad.appendChild(hud);
+
+  if (state.phase === 'REVEAL') {
+    const right = state.myChoice !== null && state.myChoice === state.correctAns;
+    const box = document.createElement('div');
+    box.className = `rounded-3xl p-6 text-center space-y-2 border-2 ${right ? 'bg-emerald-950/80 border-emerald-400' : 'bg-rose-950/80 border-rose-400'}`;
+    box.innerHTML = `
+      <div class="text-4xl">${right ? '✅' : '❌'}</div>
+      <p class="text-lg font-black text-white">${right ? `BENAR! +${state.lastGain || 0} PTS` : 'KURANG TEPAT!'}</p>
+      <p class="text-xs text-slate-200">Bersiap ke soal berikutnya...</p>
+    `;
+    dynamicPad.appendChild(box);
+    return;
+  }
+
+  const optColors = [
+    'from-rose-500 to-rose-700 border-rose-300',
+    'from-sky-500 to-blue-700 border-sky-300',
+    'from-amber-400 to-amber-600 border-amber-200 text-slate-950',
+    'from-emerald-500 to-emerald-700 border-emerald-300',
+  ];
+  const letters = ['A', 'B', 'C', 'D'];
+  const grid = document.createElement('div');
+  grid.className = 'grid grid-cols-2 gap-3';
+  (state.opts || ['A', 'B', 'C', 'D']).forEach((opt, i) => {
+    const chosen = state.myChoice === i;
+    const locked = state.myChoice !== null && state.myChoice !== undefined;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.disabled = locked;
+    b.className = `h-32 rounded-3xl bg-gradient-to-br ${optColors[i]} border-2 font-black flex flex-col items-center justify-center p-2 text-center shadow-lg transition ${
+      chosen ? 'ring-4 ring-white scale-95' : locked ? 'opacity-35' : 'active:scale-95'
+    }`;
+    b.innerHTML = `<span class="text-2xl font-black">${letters[i]}</span><span class="text-xs font-extrabold line-clamp-2 mt-1">${opt}</span>`;
+    if (!locked) {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(16);
+        sendPlayerAction({ kind: 'ANSWER', choice: i });
+      });
+    }
+    grid.appendChild(b);
+  });
+  dynamicPad.appendChild(grid);
+}
+
+function renderSoccerPad() {
+  const state = ludoState || {};
+  const isLeader = Boolean(myPlayer?.isLeader);
+
+  if (state.phase === 'GAME_OVER') {
+    const win = state.winTeam === state.myTeam;
+    dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+    dynamicPad.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">${win ? '⚽🏆' : '🏁'}</div>
+      <h2 class="text-xl font-black text-white">${win ? 'TIM KAMU MENANG!' : 'PERTANDINGAN SELESAI!'}</h2>
+      <p class="text-xs text-cyan-300 font-bold">BIRU ${state.scoreCyan ?? 0} – ${state.scoreRose ?? 0} MERAH</p>
+    `;
+    if (isLeader) {
+      const rematchBtn = document.createElement('button');
+      rematchBtn.type = 'button';
+      rematchBtn.className = 'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950';
+      rematchBtn.textContent = '🔁 TANDING ULANG (REMATCH)';
+      rematchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'REMATCH' });
+      });
+      const storeBtn = document.createElement('button');
+      storeBtn.type = 'button';
+      storeBtn.className = 'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white';
+      storeBtn.textContent = '🏠 KEMBALI KE STORE GAME';
+      storeBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+      card.append(rematchBtn, storeBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  const existing = document.getElementById('soccer-pad-mounted');
+  if (existing) {
+    const sc = document.getElementById('soccer-hud-score');
+    if (sc) sc.textContent = `🔵 ${state.scoreCyan ?? 0} – ${state.scoreRose ?? 0} 🔴 • ⏱ ${state.clock ?? 0}s`;
+    const dashBtn = document.getElementById('soccer-dash-btn');
+    if (dashBtn) {
+      dashBtn.classList.toggle('opacity-50', !state.dashReady);
+    }
+    return;
+  }
+
+  dynamicPad.className = 'flex-1 flex flex-col justify-between max-w-md w-full mx-auto gap-3 py-2';
+  dynamicPad.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.id = 'soccer-pad-mounted';
+  wrap.className = 'flex-1 flex flex-col justify-between gap-3';
+  wrap.innerHTML = `
+    <div class="flex items-center justify-between bg-slate-950/85 border border-white/15 rounded-2xl px-4 py-2 text-xs">
+      <span class="font-black ${state.myTeam === 0 ? 'text-cyan-300' : 'text-rose-300'}">${state.myTeam === 0 ? 'TIM BIRU' : 'TIM MERAH'}</span>
+      <span id="soccer-hud-score" class="font-black text-white">🔵 ${state.scoreCyan ?? 0} – ${state.scoreRose ?? 0} 🔴 • ⏱ ${state.clock ?? 0}s</span>
+    </div>
+    <div class="flex-1 flex items-center justify-between gap-4 px-1">
+      <div class="grid grid-cols-3 gap-1.5 w-44 h-44">
+        <div></div>
+        <button id="soc-up" type="button" class="rounded-2xl bg-slate-950/85 border-2 border-white/25 text-2xl font-black">▲</button>
+        <div></div>
+        <button id="soc-left" type="button" class="rounded-2xl bg-slate-950/85 border-2 border-white/25 text-2xl font-black">◀</button>
+        <div class="rounded-2xl bg-white/5 border border-white/10"></div>
+        <button id="soc-right" type="button" class="rounded-2xl bg-slate-950/85 border-2 border-white/25 text-2xl font-black">▶</button>
+        <div></div>
+        <button id="soc-down" type="button" class="rounded-2xl bg-slate-950/85 border-2 border-white/25 text-2xl font-black">▼</button>
+        <div></div>
+      </div>
+      <button id="soccer-dash-btn" type="button" class="flex-1 h-40 rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-200 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_6px_0_#b45309] active:translate-y-1">
+        <span class="text-3xl">⚽⚡</span>
+        <span class="text-sm font-black mt-1">TENDANG!</span>
+      </button>
+    </div>
+  `;
+  dynamicPad.appendChild(wrap);
+
+  bindHoldButton(wrap.querySelector('#soc-up'), 'UP');
+  bindHoldButton(wrap.querySelector('#soc-down'), 'DOWN');
+  bindHoldButton(wrap.querySelector('#soc-left'), 'LEFT');
+  bindHoldButton(wrap.querySelector('#soc-right'), 'RIGHT');
+  wrap.querySelector('#soccer-dash-btn').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    navigator.vibrate?.(18);
+    sendBinaryInput(ACTION.ACTION, 1);
+  });
+}
+
 function renderControllerLayout(game) {
   ctrlGameName.textContent = game?.name || 'Game';
 
@@ -2258,6 +2665,27 @@ function renderControllerLayout(game) {
     standardPad.classList.add('hidden');
     dynamicPad.classList.remove('hidden');
     renderReactionPad();
+    return;
+  }
+
+  if (game?.controllerType === 'draw-pad') {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderDrawPad();
+    return;
+  }
+
+  if (game?.controllerType === 'trivia-pad') {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderTriviaPad();
+    return;
+  }
+
+  if (game?.controllerType === 'soccer-pad') {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderSoccerPad();
     return;
   }
 
@@ -2385,13 +2813,17 @@ function handleWsMessage(event) {
       break;
 
     case MSG.LEADER_CHANGED:
-      if (myPlayer && myPlayer.slot === msg.leaderSlot) {
-        myPlayer.isLeader = true;
+      if (myPlayer) {
+        myPlayer.isLeader = myPlayer.slot === msg.leaderSlot;
+        updatePlayerHeaderUI();
         updateWaitingStoreUI();
         if (currentGame?.controllerType === 'ludo-pad') renderLudoPad();
         else if (currentGame?.controllerType === 'kart-pad') renderKartPad();
         else if (currentGame?.controllerType === 'potato-pad') renderPotatoPad();
         else if (currentGame?.controllerType === 'reaction-pad') renderReactionPad();
+        else if (currentGame?.controllerType === 'draw-pad') renderDrawPad();
+        else if (currentGame?.controllerType === 'trivia-pad') renderTriviaPad();
+        else if (currentGame?.controllerType === 'soccer-pad') renderSoccerPad();
       }
       break;
 
@@ -2424,6 +2856,12 @@ function handleWsMessage(event) {
         renderPotatoPad();
       } else if (currentGame?.controllerType === 'reaction-pad') {
         renderReactionPad();
+      } else if (currentGame?.controllerType === 'draw-pad') {
+        renderDrawPad();
+      } else if (currentGame?.controllerType === 'trivia-pad') {
+        renderTriviaPad();
+      } else if (currentGame?.controllerType === 'soccer-pad') {
+        renderSoccerPad();
       }
       break;
 
@@ -2431,6 +2869,20 @@ function handleWsMessage(event) {
       unmountKartRacePad();
       closeKartCustomModal();
       showScreen(waitingScreen);
+      break;
+
+    case MSG.KICKED:
+      unmountKartRacePad();
+      closeKartCustomModal();
+      myPlayer = null;
+      joinedRoomId = null;
+      reconnectToken = null;
+      clearSavedSession();
+      releaseWakeLock();
+      reconnectBanner.classList.add('hidden');
+      joinError.textContent = msg.reason || 'Kamu dikeluarkan dari room oleh host.';
+      joinError.classList.remove('hidden');
+      showScreen(joinScreen);
       break;
 
     case MSG.HOST_DISCONNECTED:

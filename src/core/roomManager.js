@@ -395,6 +395,46 @@ export class RoomManager {
     });
   }
 
+  kickPlayer(hostWs, targetSlot) {
+    const meta = this.socketMeta.get(hostWs);
+    if (!meta || meta.role !== 'host') return false;
+    const room = this.rooms.get(meta.roomId);
+    if (!room) return false;
+
+    const slot = Number(targetSlot);
+    const player = room.players.get(slot);
+    if (!player) return false;
+
+    if (player.ws) {
+      this.sendJson(player.ws, { type: MSG.KICKED, reason: 'Dikeluarkan oleh Host.' });
+      try {
+        player.ws.close?.();
+      } catch {
+        // ignore
+      }
+    }
+    this.finalizePlayerLeave(room, slot);
+    return true;
+  }
+
+  transferLeader(hostWs, targetSlot) {
+    const meta = this.socketMeta.get(hostWs);
+    if (!meta || meta.role !== 'host') return false;
+    const room = this.rooms.get(meta.roomId);
+    if (!room) return false;
+
+    const slot = Number(targetSlot);
+    const target = room.players.get(slot);
+    if (!target) return false;
+
+    room.leaderSlot = slot;
+    this.sendJson(room.hostWs, { type: MSG.LEADER_CHANGED, leaderSlot: slot });
+    for (const p of room.players.values()) {
+      this.sendJson(p.ws, { type: MSG.LEADER_CHANGED, leaderSlot: slot });
+    }
+    return true;
+  }
+
   handleDisconnect(ws) {
     const meta = this.socketMeta.get(ws);
     if (!meta) return;

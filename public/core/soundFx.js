@@ -284,6 +284,25 @@ class SoundFx {
       this.tone(n, idx === 3 ? 0.35 : 0.11, 'triangle', 0.12, idx * 0.1);
     });
   }
+
+  horn() {
+    this.tone(440, 0.08, 'sawtooth', 0.09, 0);
+    this.tone(554.37, 0.14, 'sawtooth', 0.1, 0.09);
+  }
+
+  rouletteTick() {
+    this.tone(1120, 0.03, 'square', 0.05);
+  }
+
+  correct() {
+    this.tone(587.33, 0.08, 'triangle', 0.1, 0);
+    this.tone(880, 0.18, 'triangle', 0.12, 0.07);
+  }
+
+  wrong() {
+    this.tone(240, 0.14, 'sawtooth', 0.1, 0, 160);
+    this.tone(175, 0.2, 'sawtooth', 0.1, 0.11, 130);
+  }
 }
 
 export const soundFx = new SoundFx();

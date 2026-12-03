@@ -1,0 +1,9 @@
+{
+  "id": "trivia-chaos",
+  "name": "Kuis Cerdas Cermat (8P)",
+  "icon": "❓",
+  "description": "Kuis cepat A/B/C/D hingga 8 HP dengan combo streak & ronde akhir Poin 2×!",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "controllerType": "trivia-pad"
+}

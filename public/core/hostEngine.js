@@ -17,6 +17,7 @@ const playerListEl = document.getElementById('player-list');
 const playerCountEl = document.getElementById('player-count');
 const startBtn = document.getElementById('start-btn');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
+const qualityToggleBtn = document.getElementById('quality-toggle-btn');
 const soundToggleBtn = document.getElementById('sound-toggle-btn');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 const webglCanvas = document.getElementById('webgl-canvas');
@@ -31,6 +32,7 @@ let availableGames = [];
 let selectedGameId = null;
 let activeGameModule = null;
 let rafId = null;
+let qualityMode = 'high'; // 'high' | 'lite'
 const heldKeyboardCodes = new Set();
 
 const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -179,7 +181,23 @@ function renderPlayers() {
             : ''
         }
         ${statusBadge}
+        <div class="flex items-center gap-1 mt-0.5">
+          ${
+            !isLeader
+              ? `<button type="button" data-promote-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-amber-400/15 hover:bg-amber-400/30 text-amber-200 border border-amber-400/30 transition cursor-pointer" title="Jadikan Remote Store Leader">★ Leader</button>`
+              : ''
+          }
+          <button type="button" data-kick-slot="${p.slot}" class="px-2 py-0.5 rounded-lg text-[9px] font-bold bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 transition cursor-pointer" title="Keluarkan pemain ini">✕ Kick</button>
+        </div>
       `;
+      card.querySelector('[data-promote-slot]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendJson({ type: MSG.TRANSFER_LEADER, targetSlot: p.slot });
+      });
+      card.querySelector('[data-kick-slot]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sendJson({ type: MSG.KICK_PLAYER, targetSlot: p.slot });
+      });
       playerListEl.appendChild(card);
     } else {
       const empty = document.createElement('div');
@@ -234,6 +252,9 @@ async function startGameLoop(gameManifest, playersList) {
   const engineApi = {
     webglCanvas,
     sfx: soundFx,
+    getQualityMode() {
+      return qualityMode;
+    },
     sendToPlayer(targetSlot, state, vibrateMs = 0) {
       sendJson({
         type: MSG.HOST_TO_PLAYER,
@@ -494,6 +515,16 @@ startBtn.addEventListener('click', () => {
 
 backLobbyBtn.addEventListener('click', () => {
   sendJson({ type: MSG.RETURN_TO_LOBBY });
+});
+
+qualityToggleBtn?.addEventListener('click', () => {
+  qualityMode = qualityMode === 'high' ? 'lite' : 'high';
+  qualityToggleBtn.textContent = qualityMode === 'high' ? '🖥️ HD' : '⚡ LITE';
+  qualityToggleBtn.className =
+    qualityMode === 'high'
+      ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition cursor-pointer'
+      : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/50 transition cursor-pointer';
+  activeGameModule?.onQualityChanged?.(qualityMode);
 });
 
 soundToggleBtn?.addEventListener('click', () => {

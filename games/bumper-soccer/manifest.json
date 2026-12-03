@@ -1,0 +1,9 @@
+{
+  "id": "bumper-soccer",
+  "name": "Bola Pesta 2D (8P)",
+  "icon": "⚽",
+  "description": "Futsal neon seru Tim Biru vs Tim Merah hingga 8 HP! Tahan arah & tekan tendang!",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "controllerType": "soccer-pad"
+}

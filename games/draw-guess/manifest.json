@@ -1,0 +1,9 @@
+{
+  "id": "draw-guess",
+  "name": "Tebak Gambar Kilat (8P)",
+  "icon": "🎨",
+  "description": "Satu pemain menggambar langsung di layar HP, teman lain adu cepat menebak di TV!",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "controllerType": "draw-pad"
+}

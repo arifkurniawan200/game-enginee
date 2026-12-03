@@ -17,6 +17,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
 };
@@ -210,6 +211,12 @@ async function bootstrap() {
           break;
         case MSG.PLAYER_TO_HOST:
           roomManager.relayPlayerToHost(ws, msg);
+          break;
+        case MSG.KICK_PLAYER:
+          roomManager.kickPlayer(ws, msg.targetSlot);
+          break;
+        case MSG.TRANSFER_LEADER:
+          roomManager.transferLeader(ws, msg.targetSlot);
           break;
       }
     });
