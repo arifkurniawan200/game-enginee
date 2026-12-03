@@ -819,6 +819,406 @@ function renderLudoPad() {
   dynamicPad.appendChild(waitCard);
 }
 
+const KART_CTRL_STORAGE_KEY = 'turbo_kart_ctrl_prefs_v1';
+const DEFAULT_KART_CTRL_PREFS = {
+  swapHands: false,
+  actionLayout: 'row', // 'row' (gamepad sejajar) | 'stack' (vertikal)
+  buttonScale: 1.0, // 0.80 .. 1.25
+  bottomOffset: 18, // 8 .. 64 px
+  edgePadding: 18, // 8 .. 56 px
+  buttonGap: 14, // 6 .. 32 px
+  steerSensitivity: 1.0, // 0.60 .. 1.40
+  forceLandscape: true, // otomatis putar 90° saat HP posisi tegak
+};
+
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function loadKartCtrlPrefs() {
+  try {
+    const raw = localStorage.getItem(KART_CTRL_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_KART_CTRL_PREFS };
+    const parsed = JSON.parse(raw);
+    return {
+      swapHands: Boolean(parsed.swapHands),
+      actionLayout: parsed.actionLayout === 'stack' ? 'stack' : 'row',
+      buttonScale: Math.round(clampNum(parsed.buttonScale, 0.8, 1.25, 1.0) * 100) / 100,
+      bottomOffset: Math.round(clampNum(parsed.bottomOffset, 8, 64, 18)),
+      edgePadding: Math.round(clampNum(parsed.edgePadding, 8, 56, 18)),
+      buttonGap: Math.round(clampNum(parsed.buttonGap, 6, 32, 14)),
+      steerSensitivity: Math.round(clampNum(parsed.steerSensitivity, 0.6, 1.4, 1.0) * 100) / 100,
+      forceLandscape: parsed.forceLandscape !== undefined ? Boolean(parsed.forceLandscape) : true,
+    };
+  } catch {
+    return { ...DEFAULT_KART_CTRL_PREFS };
+  }
+}
+
+function saveKartCtrlPrefs() {
+  try {
+    localStorage.setItem(KART_CTRL_STORAGE_KEY, JSON.stringify(kartCtrlPrefs));
+  } catch {
+    // ignore storage quota / private mode
+  }
+}
+
+let kartCtrlPrefs = loadKartCtrlPrefs();
+let lastSyncedSteerSens = null;
+let kartCustomModalOpen = false;
+
+function syncKartSteerSensitivity(force = false) {
+  if (currentGame?.controllerType !== 'kart-pad') return;
+  const sens = Math.round(clampNum(kartCtrlPrefs.steerSensitivity, 0.6, 1.4, 1.0) * 100) / 100;
+  if (!force && lastSyncedSteerSens === sens) return;
+  lastSyncedSteerSens = sens;
+  sendPlayerAction({ kind: 'SET_STEER_SENS', sensitivity: sens });
+}
+
+function bindKartHoldButton(btn, actionName) {
+  let activePointerId = null;
+
+  const release = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    btn.classList.remove('is-pressed');
+    sendBinaryInput(actionName, 0);
+  };
+
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (activePointerId !== null) return;
+    activePointerId = e.pointerId;
+    btn.setPointerCapture?.(e.pointerId);
+    btn.classList.add('is-pressed');
+    navigator.vibrate?.(10);
+    sendBinaryInput(actionName, 1);
+  });
+
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', () => {
+    if (activePointerId === null) return;
+    activePointerId = null;
+    btn.classList.remove('is-pressed');
+    sendBinaryInput(actionName, 0);
+  });
+}
+
+function applyKartCtrlLayout() {
+  const pad = document.getElementById('kart-race-pad');
+  if (!pad) return;
+
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const rotate90 = Boolean(kartCtrlPrefs.forceLandscape && isPortrait);
+  pad.classList.toggle('is-rotated', rotate90);
+
+  const effW = rotate90 ? window.innerHeight : window.innerWidth;
+  const effH = rotate90 ? window.innerWidth : window.innerHeight;
+
+  const { swapHands, actionLayout, buttonScale, bottomOffset, edgePadding, buttonGap, steerSensitivity } = kartCtrlPrefs;
+
+  const steerCluster = document.getElementById('kart-steer-cluster');
+  const actionCluster = document.getElementById('kart-action-cluster');
+  const leftBtn = document.getElementById('kart-left-btn');
+  const rightBtn = document.getElementById('kart-right-btn');
+  const driftBtn = document.getElementById('kart-drift-btn');
+  const itemBtn = document.getElementById('kart-item-btn');
+  const telemetryPill = document.getElementById('kart-telemetry-pill');
+  const portraitHint = document.getElementById('kart-portrait-hint');
+
+  const safeClusterBudget = Math.max(140, Math.floor((effW - edgePadding * 2 - 28) / 2));
+  const steerW = Math.round(Math.min(138, Math.max(66, Math.min(108 * buttonScale, (safeClusterBudget - buttonGap) / 2))));
+  const steerH = Math.round(Math.min(168, Math.max(78, Math.min(124 * buttonScale, effH - bottomOffset - 86))));
+
+  const bottomCss = rotate90 ? `${bottomOffset}px` : `calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px))`;
+  const leftEdgeCss = rotate90 ? `${edgePadding}px` : `calc(${edgePadding}px + env(safe-area-inset-left, 0px))`;
+  const rightEdgeCss = rotate90 ? `${edgePadding}px` : `calc(${edgePadding}px + env(safe-area-inset-right, 0px))`;
+
+  if (steerCluster) {
+    steerCluster.style.bottom = bottomCss;
+    steerCluster.style.gap = `${buttonGap}px`;
+    if (swapHands) {
+      steerCluster.style.left = 'auto';
+      steerCluster.style.right = rightEdgeCss;
+    } else {
+      steerCluster.style.left = leftEdgeCss;
+      steerCluster.style.right = 'auto';
+    }
+  }
+
+  if (leftBtn && rightBtn) {
+    leftBtn.style.width = `${steerW}px`;
+    leftBtn.style.height = `${steerH}px`;
+    rightBtn.style.width = `${steerW}px`;
+    rightBtn.style.height = `${steerH}px`;
+    const arrowSize = Math.round(Math.max(26, Math.min(46, steerW * 0.4)));
+    leftBtn.style.fontSize = `${arrowSize}px`;
+    rightBtn.style.fontSize = `${arrowSize}px`;
+  }
+
+  if (actionCluster && driftBtn && itemBtn) {
+    actionCluster.style.bottom = bottomCss;
+    if (swapHands) {
+      actionCluster.style.left = leftEdgeCss;
+      actionCluster.style.right = 'auto';
+    } else {
+      actionCluster.style.left = 'auto';
+      actionCluster.style.right = rightEdgeCss;
+    }
+
+    if (actionLayout === 'stack') {
+      actionCluster.style.flexDirection = 'column';
+      const stackGap = Math.max(8, Math.round(buttonGap * 0.7));
+      actionCluster.style.gap = `${stackGap}px`;
+      const stackW = Math.round(Math.min(safeClusterBudget, Math.max(132, 174 * buttonScale)));
+      const stackH = Math.round(Math.min(92, Math.max(54, Math.floor((effH - bottomOffset - 92 - stackGap) / 2))));
+      itemBtn.style.order = '1';
+      driftBtn.style.order = '2';
+      itemBtn.style.width = `${stackW}px`;
+      itemBtn.style.height = `${stackH}px`;
+      driftBtn.style.width = `${stackW}px`;
+      driftBtn.style.height = `${stackH}px`;
+    } else {
+      actionCluster.style.flexDirection = 'row';
+      actionCluster.style.gap = `${buttonGap}px`;
+      // Side-by-side horizontal gamepad: inner button Drift, outer button Item
+      driftBtn.style.order = swapHands ? '2' : '1';
+      itemBtn.style.order = swapHands ? '1' : '2';
+      driftBtn.style.width = `${steerW}px`;
+      driftBtn.style.height = `${steerH}px`;
+      itemBtn.style.width = `${steerW}px`;
+      itemBtn.style.height = `${steerH}px`;
+    }
+  }
+
+  if (telemetryPill) {
+    telemetryPill.textContent = `AUTO-GAS • BELOK ${steerSensitivity.toFixed(2)}× • ${swapHands ? 'KIDAL' : 'NORMAL'}`;
+  }
+
+  if (portraitHint) {
+    const showHint = isPortrait && !kartCtrlPrefs.forceLandscape;
+    portraitHint.classList.toggle('hidden', !showHint);
+  }
+}
+
+function closeKartCustomModal() {
+  const wasOpen = kartCustomModalOpen;
+  kartCustomModalOpen = false;
+  const existing = document.getElementById('kart-custom-modal');
+  if (existing) existing.remove();
+  if (wasOpen && !document.getElementById('kart-race-pad') && currentGame?.controllerType === 'kart-pad' && ludoState?.phase === 'GARAGE_SETUP') {
+    renderKartPad();
+  }
+}
+
+function openKartCustomModal() {
+  closeKartCustomModal();
+  kartCustomModalOpen = true;
+
+  const racePad = document.getElementById('kart-race-pad');
+  const inRace = Boolean(racePad);
+  const hostEl = inRace ? racePad : document.body;
+
+  const modal = document.createElement('div');
+  modal.id = 'kart-custom-modal';
+  modal.className = inRace
+    ? 'absolute inset-0 z-30 flex items-start justify-center pt-12 px-3 bg-slate-950/45'
+    : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm';
+
+  const card = document.createElement('div');
+  card.className = inRace
+    ? 'w-full max-w-[540px] max-h-[calc(100%-64px)] overflow-y-auto bg-slate-950/92 backdrop-blur-md border-2 border-amber-400/70 rounded-2xl p-3 shadow-2xl space-y-2'
+    : 'w-full max-w-md max-h-[88dvh] overflow-y-auto bg-slate-950/95 border-2 border-amber-400/70 rounded-3xl p-4 shadow-2xl space-y-3';
+
+  function renderModalContents() {
+    const p = kartCtrlPrefs;
+    const sensLabel = p.steerSensitivity <= 0.85 ? 'Halus' : p.steerSensitivity >= 1.15 ? 'Tajam' : 'Normal';
+
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/10">
+        <div>
+          <h3 class="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-wide">⚙️ Custom Controller Kart</h3>
+          <p class="text-[10px] text-slate-300">${inRace ? 'Perubahan posisi tombol langsung terlihat di belakang' : 'Tersimpan otomatis di HP kamu'}</p>
+        </div>
+        <button type="button" data-act="close" class="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs active:scale-95">Selesai ✓</button>
+      </div>
+
+      <!-- Sensitivitas Belok -->
+      <div class="bg-white/5 border border-white/10 rounded-xl p-2 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-bold text-cyan-200">Sensitivitas Belok</span>
+          <span class="font-black text-white">${p.steerSensitivity.toFixed(2)}× (${sensLabel})</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5">
+          <button type="button" data-act="sens-dec" class="py-1.5 rounded-lg bg-white/10 border border-white/15 font-black text-sm">−</button>
+          <button type="button" data-act="sens-set" data-val="0.75" class="py-1.5 rounded-lg text-[11px] font-black border ${Math.abs(p.steerSensitivity - 0.75) < 0.03 ? 'bg-cyan-400 text-slate-950 border-cyan-200' : 'bg-white/5 text-slate-200 border-white/15'}">Halus</button>
+          <button type="button" data-act="sens-set" data-val="1.0" class="py-1.5 rounded-lg text-[11px] font-black border ${Math.abs(p.steerSensitivity - 1.0) < 0.03 ? 'bg-cyan-400 text-slate-950 border-cyan-200' : 'bg-white/5 text-slate-200 border-white/15'}">Normal</button>
+          <button type="button" data-act="sens-set" data-val="1.25" class="py-1.5 rounded-lg text-[11px] font-black border ${Math.abs(p.steerSensitivity - 1.25) < 0.03 ? 'bg-cyan-400 text-slate-950 border-cyan-200' : 'bg-white/5 text-slate-200 border-white/15'}">Tajam</button>
+          <button type="button" data-act="sens-inc" class="py-1.5 rounded-lg bg-white/10 border border-white/15 font-black text-sm">+</button>
+        </div>
+      </div>
+
+      <!-- Mode Tangan, Layout Kanan & Orientasi -->
+      <div class="grid grid-cols-3 gap-1.5">
+        <button type="button" data-act="toggle-swap" class="p-2 rounded-xl border text-left transition ${p.swapHands ? 'bg-fuchsia-500/25 border-fuchsia-400 text-white' : 'bg-white/5 border-white/15 text-slate-200'}">
+          <div class="text-[10px] font-bold text-slate-300">Posisi Setir</div>
+          <div class="text-xs font-black mt-0.5">${p.swapHands ? '🔄 Kanan (Kidal)' : '◀▶ Kiri (Normal)'}</div>
+        </button>
+        <button type="button" data-act="toggle-layout" class="p-2 rounded-xl border text-left transition bg-white/5 border-white/15 text-slate-200">
+          <div class="text-[10px] font-bold text-slate-300">Tombol Aksi</div>
+          <div class="text-xs font-black mt-0.5">${p.actionLayout === 'stack' ? '⬛ Vertikal' : '⬜⬜ Sejajar'}</div>
+        </button>
+        <button type="button" data-act="toggle-rot" class="p-2 rounded-xl border text-left transition ${p.forceLandscape ? 'bg-emerald-500/20 border-emerald-400 text-white' : 'bg-white/5 border-white/15 text-slate-200'}">
+          <div class="text-[10px] font-bold text-slate-300">Orientasi</div>
+          <div class="text-xs font-black mt-0.5">${p.forceLandscape ? '📱 Paksa 90°' : '🔄 Auto HP'}</div>
+        </button>
+      </div>
+
+      <!-- Ukuran & Posisi Fixed -->
+      <div class="grid grid-cols-2 gap-1.5">
+        <div class="bg-white/5 border border-white/10 rounded-xl p-2 flex items-center justify-between gap-1">
+          <div>
+            <div class="text-[10px] font-bold text-slate-300">Ukuran Tombol</div>
+            <div class="text-xs font-black text-white">${Math.round(p.buttonScale * 100)}%</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-act="scale-dec" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">−</button>
+            <button type="button" data-act="scale-inc" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">+</button>
+          </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-xl p-2 flex items-center justify-between gap-1">
+          <div>
+            <div class="text-[10px] font-bold text-slate-300">Tinggi Bawah</div>
+            <div class="text-xs font-black text-white">${p.bottomOffset}px</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-act="bottom-dec" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">−</button>
+            <button type="button" data-act="bottom-inc" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">+</button>
+          </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-xl p-2 flex items-center justify-between gap-1">
+          <div>
+            <div class="text-[10px] font-bold text-slate-300">Jarak Tepi</div>
+            <div class="text-xs font-black text-white">${p.edgePadding}px</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-act="edge-dec" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">−</button>
+            <button type="button" data-act="edge-inc" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">+</button>
+          </div>
+        </div>
+
+        <div class="bg-white/5 border border-white/10 rounded-xl p-2 flex items-center justify-between gap-1">
+          <div>
+            <div class="text-[10px] font-bold text-slate-300">Spasi Tombol</div>
+            <div class="text-xs font-black text-white">${p.buttonGap}px</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" data-act="gap-dec" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">−</button>
+            <button type="button" data-act="gap-inc" class="w-8 h-8 rounded-lg bg-white/10 border border-white/20 font-black">+</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-1">
+        <button type="button" data-act="reset" class="px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-bold active:scale-95">↺ Reset Default</button>
+        <span class="text-[10px] text-slate-400 font-semibold">Posisi terkunci &amp; tidak bergeser saat balapan</span>
+      </div>
+    `;
+
+    card.querySelectorAll('button[data-act]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        navigator.vibrate?.(8);
+        const act = btn.dataset.act;
+        if (act === 'close') {
+          closeKartCustomModal();
+          return;
+        }
+        if (act === 'reset') {
+          kartCtrlPrefs = { ...DEFAULT_KART_CTRL_PREFS };
+        } else if (act === 'toggle-swap') {
+          kartCtrlPrefs.swapHands = !kartCtrlPrefs.swapHands;
+        } else if (act === 'toggle-layout') {
+          kartCtrlPrefs.actionLayout = kartCtrlPrefs.actionLayout === 'stack' ? 'row' : 'stack';
+        } else if (act === 'toggle-rot') {
+          kartCtrlPrefs.forceLandscape = !kartCtrlPrefs.forceLandscape;
+        } else if (act === 'scale-dec') {
+          kartCtrlPrefs.buttonScale = Math.round(clampNum(kartCtrlPrefs.buttonScale - 0.05, 0.8, 1.25, 1.0) * 100) / 100;
+        } else if (act === 'scale-inc') {
+          kartCtrlPrefs.buttonScale = Math.round(clampNum(kartCtrlPrefs.buttonScale + 0.05, 0.8, 1.25, 1.0) * 100) / 100;
+        } else if (act === 'bottom-dec') {
+          kartCtrlPrefs.bottomOffset = clampNum(kartCtrlPrefs.bottomOffset - 6, 8, 64, 18);
+        } else if (act === 'bottom-inc') {
+          kartCtrlPrefs.bottomOffset = clampNum(kartCtrlPrefs.bottomOffset + 6, 8, 64, 18);
+        } else if (act === 'edge-dec') {
+          kartCtrlPrefs.edgePadding = clampNum(kartCtrlPrefs.edgePadding - 6, 8, 56, 18);
+        } else if (act === 'edge-inc') {
+          kartCtrlPrefs.edgePadding = clampNum(kartCtrlPrefs.edgePadding + 6, 8, 56, 18);
+        } else if (act === 'gap-dec') {
+          kartCtrlPrefs.buttonGap = clampNum(kartCtrlPrefs.buttonGap - 4, 6, 32, 14);
+        } else if (act === 'gap-inc') {
+          kartCtrlPrefs.buttonGap = clampNum(kartCtrlPrefs.buttonGap + 4, 6, 32, 14);
+        } else if (act === 'sens-dec') {
+          kartCtrlPrefs.steerSensitivity = Math.round(clampNum(kartCtrlPrefs.steerSensitivity - 0.05, 0.6, 1.4, 1.0) * 100) / 100;
+        } else if (act === 'sens-inc') {
+          kartCtrlPrefs.steerSensitivity = Math.round(clampNum(kartCtrlPrefs.steerSensitivity + 0.05, 0.6, 1.4, 1.0) * 100) / 100;
+        } else if (act === 'sens-set') {
+          kartCtrlPrefs.steerSensitivity = clampNum(btn.dataset.val, 0.6, 1.4, 1.0);
+        }
+
+        saveKartCtrlPrefs();
+        syncKartSteerSensitivity(true);
+        applyKartCtrlLayout();
+        renderModalContents();
+      });
+    });
+  }
+
+  renderModalContents();
+  modal.appendChild(card);
+  modal.addEventListener('pointerdown', (e) => {
+    if (e.target === modal) {
+      e.preventDefault();
+      closeKartCustomModal();
+    }
+  });
+  hostEl.appendChild(modal);
+}
+
+function unmountKartRacePad() {
+  const pad = document.getElementById('kart-race-pad');
+  if (pad) {
+    pad.remove();
+    try {
+      screen.orientation?.unlock?.();
+    } catch {
+      // ignore unsupported orientation unlock
+    }
+  }
+  if (kartCustomModalOpen && !document.getElementById('kart-custom-modal')) {
+    kartCustomModalOpen = false;
+  }
+}
+
+window.addEventListener('resize', () => {
+  if (document.getElementById('kart-race-pad')) {
+    applyKartCtrlLayout();
+  }
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    if (document.getElementById('kart-race-pad')) {
+      applyKartCtrlLayout();
+    }
+  }, 120);
+});
+
 function updateKartRaceHudInPlace(state) {
   const posEl = document.getElementById('kart-hud-pos');
   const lapEl = document.getElementById('kart-hud-lap');
@@ -839,28 +1239,28 @@ function updateKartRaceHudInPlace(state) {
     if (item) {
       itemBtn.disabled = false;
       itemBtn.className =
-        'flex-1 rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-200 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_6px_0_#b45309] active:translate-y-1 transition';
+        'kart-pad-btn rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-200 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_6px_0_#b45309] px-2 text-center';
       itemIconEl.textContent = item.icon;
       itemLabelEl.textContent = item.name;
     } else {
       itemBtn.disabled = true;
       itemBtn.className =
-        'flex-1 rounded-3xl bg-slate-950/60 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 transition';
+        'kart-pad-btn rounded-3xl bg-slate-950/65 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 px-2 text-center';
       itemIconEl.textContent = '🎁';
-      itemLabelEl.textContent = 'AMBIL BOX ?';
+      itemLabelEl.textContent = 'BOX ?';
     }
   }
 
-  // Contextual reaction strip above racing controls
+  // Floating reaction strip (position: absolute — NEVER shifts racing controls!)
   if (reactSlot) {
     const prompt = state.reactionPrompt;
     if (prompt && prompt.id && prompt.id !== dismissedReactionId) {
       if (reactSlot.dataset.promptId !== String(prompt.id)) {
         reactSlot.dataset.promptId = String(prompt.id);
         reactSlot.innerHTML = `
-          <div class="flex items-center justify-between gap-2 bg-amber-500/20 border border-amber-400/70 rounded-2xl px-3 py-1.5">
-            <span class="text-[11px] font-black text-white truncate">${prompt.title}</span>
-            <div class="flex items-center gap-1.5 shrink-0 kart-react-btns"></div>
+          <div class="pointer-events-auto flex items-center gap-2 bg-slate-950/90 backdrop-blur-md border-2 border-amber-400/80 rounded-2xl px-3 py-1.5 shadow-2xl">
+            <span class="text-[11px] font-black text-white whitespace-nowrap">${prompt.title}</span>
+            <div class="flex items-center gap-1 shrink-0 kart-react-btns"></div>
           </div>
         `;
         const box = reactSlot.querySelector('.kart-react-btns');
@@ -869,7 +1269,7 @@ function updateKartRaceHudInPlace(state) {
           if (!emoji) continue;
           const b = document.createElement('button');
           b.type = 'button';
-          b.className = 'w-9 h-9 rounded-xl bg-slate-950/80 border border-white/25 text-lg active:scale-90';
+          b.className = 'w-8 h-8 rounded-xl bg-white/10 border border-white/25 text-base active:scale-90';
           b.textContent = emoji;
           b.addEventListener('pointerdown', (e) => {
             e.preventDefault();
@@ -884,7 +1284,7 @@ function updateKartRaceHudInPlace(state) {
           dismissedReactionId = prompt.id;
           const slot = document.getElementById('kart-reaction-slot');
           if (slot) slot.innerHTML = '';
-        }, 5000);
+        }, 4500);
       }
     } else if (reactSlot.innerHTML !== '') {
       reactSlot.innerHTML = '';
@@ -906,59 +1306,120 @@ function renderKartPad() {
     updatePlayerHeaderUI();
   }
 
-  // Fast-path during COUNTDOWN / RACING: never destroy buttons while fingers hold steering/drift!
+  // Fast-path during COUNTDOWN / RACING: mount fixed horizontal non-shifting overlay once & never destroy buttons!
   if (state.phase === 'RACING' || state.phase === 'COUNTDOWN') {
+    syncKartSteerSensitivity(false);
+
     const existingRacePad = document.getElementById('kart-race-pad');
     if (existingRacePad) {
       updateKartRaceHudInPlace(state);
       return;
     }
 
-    dynamicPad.className = 'flex-1 flex flex-col justify-between w-full max-w-2xl mx-auto gap-3 py-1';
-    dynamicPad.innerHTML = `
-      <div id="kart-race-pad" class="flex-1 flex flex-col justify-between gap-3">
-        <div class="flex items-center justify-between gap-2 bg-slate-950/80 border border-white/15 rounded-2xl px-3.5 py-2 text-xs">
-          <div class="flex items-center gap-2.5">
-            <span id="kart-hud-pos" class="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black">#1</span>
-            <span id="kart-hud-lap" class="font-black text-white">LAP 1/3</span>
-          </div>
-          <span id="kart-hud-round" class="font-bold text-cyan-300">QUICK RACE</span>
-          <span class="text-[10px] font-black text-emerald-300">AUTO-GAS</span>
-        </div>
+    // Close any pre-race Garage custom modal before entering race pad
+    closeKartCustomModal();
 
-        <div id="kart-reaction-slot" class="min-h-[4px]"></div>
+    // Try locking native landscape orientation when supported (silently ignored otherwise)
+    try {
+      screen.orientation?.lock?.('landscape').catch?.(() => {});
+    } catch {
+      // ignore
+    }
 
-        <div class="flex-1 grid grid-cols-12 gap-3 items-stretch min-h-[190px] max-h-[260px]">
-          <div class="col-span-6 grid grid-cols-2 gap-2.5">
-            <button id="kart-left-btn" type="button" class="rounded-3xl bg-slate-950/85 border-2 border-white/25 text-4xl font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16] transition-transform">◀</button>
-            <button id="kart-right-btn" type="button" class="rounded-3xl bg-slate-950/85 border-2 border-white/25 text-4xl font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16] transition-transform">▶</button>
-          </div>
-          <div class="col-span-6 flex flex-col gap-2.5">
-            <button id="kart-item-btn" type="button" disabled class="flex-1 rounded-3xl bg-slate-950/60 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 transition">
-              <span id="kart-item-icon" class="text-3xl leading-none">🎁</span>
-              <span id="kart-item-label" class="text-xs font-black mt-1 tracking-wide">AMBIL BOX ?</span>
-            </button>
-            <button id="kart-drift-btn" type="button" class="h-16 rounded-3xl bg-gradient-to-r from-fuchsia-600 to-purple-600 border-2 border-fuchsia-300/60 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-[0_5px_0_#4c1d95] transition-transform">
-              <span>🔥</span><span>TAHAN DRIFT</span>
-            </button>
-          </div>
+    const pad = document.createElement('div');
+    pad.id = 'kart-race-pad';
+    pad.className = 'kart-fixed-pad';
+    pad.innerHTML = `
+      <!-- Fixed Top HUD Bar (never shifts controls) -->
+      <div class="absolute top-2 left-3 right-3 z-20 flex items-center justify-between gap-2 bg-slate-950/80 backdrop-blur-md border border-white/15 rounded-2xl px-3 py-1.5 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-3 h-3 rounded-full shrink-0" style="background:${myPlayer?.color || '#38bdf8'}"></span>
+          <span id="kart-hud-pos" class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black">#1</span>
+          <span id="kart-hud-lap" class="font-black text-white whitespace-nowrap">LAP 1/3</span>
+          <span id="kart-hud-round" class="hidden sm:inline font-bold text-cyan-300 truncate">QUICK RACE</span>
         </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div id="kart-race-emotes" class="flex items-center gap-1"></div>
+          <button id="kart-custom-btn" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-black text-amber-300 active:scale-95">
+            ⚙️ Custom
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Portrait Orientation Hint (only shown if forceLandscape is OFF while phone is vertical) -->
+      <div id="kart-portrait-hint" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-20">
+        <button id="kart-enable-rot-btn" type="button" class="px-3 py-1 rounded-full bg-cyan-500/25 border border-cyan-300/60 text-[11px] font-black text-cyan-100 shadow-lg">
+          🔄 Putar Controller Horizontal (90°)
+        </button>
+      </div>
+
+      <!-- Floating Reaction Banner (absolute overlay — ZERO layout shift) -->
+      <div id="kart-reaction-slot" class="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-[92%]"></div>
+
+      <!-- Center Telemetry Watermark (non-interactive) -->
+      <div class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-0.5 opacity-60">
+        <span id="kart-telemetry-pill" class="px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-extrabold tracking-wider text-indigo-200 whitespace-nowrap">
+          AUTO-GAS • BELOK 1.00× • NORMAL
+        </span>
+      </div>
+
+      <!-- Fixed Steer Cluster -->
+      <div id="kart-steer-cluster" class="absolute z-10 flex items-center">
+        <button id="kart-left-btn" type="button" aria-label="Belok Kiri" class="kart-pad-btn rounded-3xl bg-slate-950/90 border-2 border-white/25 font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16]">◀</button>
+        <button id="kart-right-btn" type="button" aria-label="Belok Kanan" class="kart-pad-btn rounded-3xl bg-slate-950/90 border-2 border-white/25 font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16]">▶</button>
+      </div>
+
+      <!-- Fixed Action Cluster (Drift + Item) -->
+      <div id="kart-action-cluster" class="absolute z-10 flex items-center">
+        <button id="kart-drift-btn" type="button" aria-label="Drift" class="kart-pad-btn rounded-3xl bg-gradient-to-br from-fuchsia-600 to-purple-700 border-2 border-fuchsia-300/70 text-white font-black flex flex-col items-center justify-center gap-0.5 shadow-[0_6px_0_#4c1d95] px-2 text-center">
+          <span class="text-2xl leading-none">🔥</span>
+          <span class="text-xs font-black tracking-wide">DRIFT</span>
+        </button>
+        <button id="kart-item-btn" type="button" disabled aria-label="Pakai Item" class="kart-pad-btn rounded-3xl bg-slate-950/65 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 px-2 text-center">
+          <span id="kart-item-icon" class="text-2xl leading-none">🎁</span>
+          <span id="kart-item-label" class="text-[11px] font-black mt-0.5 tracking-wide">BOX ?</span>
+        </button>
       </div>
     `;
 
-    bindHoldButton(document.getElementById('kart-left-btn'), 'LEFT');
-    bindHoldButton(document.getElementById('kart-right-btn'), 'RIGHT');
-    bindHoldButton(document.getElementById('kart-drift-btn'), 'JUMP');
+    document.body.appendChild(pad);
 
-    document.getElementById('kart-item-btn').addEventListener('pointerdown', (e) => {
+    renderEmoteButtons(pad.querySelector('#kart-race-emotes'), true);
+    pad.querySelectorAll('#kart-race-emotes button').forEach((eb) => {
+      eb.className = 'w-8 h-8 rounded-lg bg-white/10 active:scale-90 border border-white/15 text-sm flex items-center justify-center';
+    });
+
+    bindKartHoldButton(pad.querySelector('#kart-left-btn'), 'LEFT');
+    bindKartHoldButton(pad.querySelector('#kart-right-btn'), 'RIGHT');
+    bindKartHoldButton(pad.querySelector('#kart-drift-btn'), 'JUMP');
+
+    pad.querySelector('#kart-item-btn').addEventListener('pointerdown', (e) => {
       e.preventDefault();
       navigator.vibrate?.(18);
       sendBinaryInput(ACTION.ACTION, 1);
     });
 
+    pad.querySelector('#kart-custom-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(10);
+      if (kartCustomModalOpen) closeKartCustomModal();
+      else openKartCustomModal();
+    });
+
+    pad.querySelector('#kart-enable-rot-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      kartCtrlPrefs.forceLandscape = true;
+      saveKartCtrlPrefs();
+      applyKartCtrlLayout();
+    });
+
+    applyKartCtrlLayout();
     updateKartRaceHudInPlace(state);
     return;
   }
+
+  // Leaving race phase: unmount fixed horizontal race overlay cleanly
+  unmountKartRacePad();
 
   // Reset normal centered width for menus/setup
   dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
@@ -1182,6 +1643,20 @@ function renderKartPad() {
       avRow.appendChild(b);
     }
     pBox.appendChild(avRow);
+
+    // Custom Controller Settings Button (Layout, Size, Position, Sensitivity)
+    syncKartSteerSensitivity(false);
+    const customCtrlBtn = document.createElement('button');
+    customCtrlBtn.type = 'button';
+    customCtrlBtn.className =
+      'w-full py-2 rounded-2xl font-bold text-xs bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 active:scale-95 transition';
+    customCtrlBtn.textContent = `⚙️ Custom Controller (Belok ${kartCtrlPrefs.steerSensitivity.toFixed(2)}× • ${kartCtrlPrefs.swapHands ? 'Kidal' : 'Normal'})`;
+    customCtrlBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(10);
+      openKartCustomModal();
+    });
+    pBox.appendChild(customCtrlBtn);
 
     // Ready Toggle
     const readyBtn = document.createElement('button');
@@ -1478,6 +1953,11 @@ function renderKartPad() {
 function renderControllerLayout(game) {
   ctrlGameName.textContent = game?.name || 'Game';
 
+  if (game?.controllerType !== 'kart-pad') {
+    unmountKartRacePad();
+    closeKartCustomModal();
+  }
+
   if (game?.controllerType === 'ludo-pad') {
     standardPad.classList.add('hidden');
     dynamicPad.classList.remove('hidden');
@@ -1560,6 +2040,7 @@ ws.addEventListener('message', (event) => {
       currentGame = msg.game;
       availableGames = msg.games || [];
       draftNickname = myPlayer.nickname;
+      lastSyncedSteerSens = null;
 
       updatePlayerHeaderUI();
       updateWaitingStoreUI();
@@ -1568,6 +2049,8 @@ ws.addEventListener('message', (event) => {
         renderControllerLayout(currentGame);
         showScreen(controllerScreen);
       } else {
+        unmountKartRacePad();
+        closeKartCustomModal();
         showScreen(waitingScreen);
       }
       break;
@@ -1589,6 +2072,9 @@ ws.addEventListener('message', (event) => {
     case MSG.GAME_STARTED:
       currentGame = msg.game;
       ludoState = { phase: 'MAIN_MENU' };
+      lastSyncedSteerSens = null;
+      unmountKartRacePad();
+      closeKartCustomModal();
       renderControllerLayout(currentGame);
       showScreen(controllerScreen);
       break;
@@ -1606,10 +2092,14 @@ ws.addEventListener('message', (event) => {
       break;
 
     case MSG.LOBBY_STATE:
+      unmountKartRacePad();
+      closeKartCustomModal();
       showScreen(waitingScreen);
       break;
 
     case MSG.HOST_DISCONNECTED:
+      unmountKartRacePad();
+      closeKartCustomModal();
       alert('Host menutup room.');
       showScreen(joinScreen);
       break;

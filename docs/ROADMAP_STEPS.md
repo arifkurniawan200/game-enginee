@@ -38,6 +38,10 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Tambah `render.yaml` Blueprint (region `singapore`, `/health` check) & `engines.node >= 20` di `package.json`
   - Auto-detect `PUBLIC_URL` / `RENDER_EXTERNAL_URL` / `x-forwarded-proto` + `host` untuk QR Code HTTPS di `src/core/server.js`
   - Tambah WebSocket `ping`/`pong` keep-alive (25 detik) dan endpoint `/health`
+- [x] **Step 11 — Turbo Kart 3D Smooth Steering & Fixed Horizontal Customizable Mobile Controller**
+  - Peningkatan fisika belok & kamera 3D di `public/games/turbo-kart/host.js`: exponential steering ramp (`steerCurrent`), drift lateral slip, soft barrier gliding, smooth chase camera damping (`camAngle`/`camX`/`camZ`/`camFov`), visual kart roll & belok roda depan, serta aksi `SET_STEER_SENS` per pemain (`0.60×–1.40×`)
+  - Redesain racing pad `kart-pad` di `public/controller.html` & `public/core/controllerEngine.js` menjadi full-screen fixed horizontal overlay (`.kart-fixed-pad` + auto rotate 90° saat HP tegak) dengan tombol terkunci absolut di tepi bawah & banner reaksi melayang (`position: absolute`) sehingga tombol tidak pernah bergeser
+  - Tambah modal **⚙️ Custom Controller** (bisa diakses di Garage & live saat balapan, tersimpan di `localStorage`): sensitivitas belok, tukar tangan (Normal/Kidal), layout tombol aksi (Sejajar Gamepad / Vertikal), orientasi (Paksa Horizontal 90° / Auto), ukuran tombol, tinggi bawah, jarak tepi, spasi tombol, dan Reset Default
 
 
 

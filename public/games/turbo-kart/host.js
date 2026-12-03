@@ -738,6 +738,18 @@ export default class TurboKart3DHost {
         break;
       }
 
+      case 'SET_STEER_SENS': {
+        const val = Number(payload.sensitivity);
+        if (!Number.isFinite(val) || val < 0.5 || val > 1.6) return;
+        const h = this.humans.get(playerSlot);
+        if (h) h.steerSensitivity = val;
+        const seatIdx = this.slotToSeat.get(playerSlot);
+        if (seatIdx !== undefined && this.racers[seatIdx]) {
+          this.racers[seatIdx].steerSensitivity = val;
+        }
+        break;
+      }
+
       case 'TOGGLE_READY': {
         if (this.screen !== 'GARAGE_SETUP') return;
         const h = this.humans.get(playerSlot);
@@ -864,6 +876,8 @@ export default class TurboKart3DHost {
       }
 
       const kartType = human ? human.kartType : ['balanced', 'speedster', 'drifter'][seatIdx % 3];
+      const initCamX = startPos.x - Math.sin(startAngle) * 11.5;
+      const initCamZ = startPos.z - Math.cos(startAngle) * 11.5;
       this.racers.push({
         seatIdx,
         active,
@@ -874,10 +888,18 @@ export default class TurboKart3DHost {
         colorHex: col.hex,
         colorInt: col.int,
         kartType,
+        steerSensitivity: human?.steerSensitivity ?? 1.0,
         x: startPos.x,
         z: startPos.z,
         angle: startAngle,
         speed: 0,
+        steerCurrent: 0,
+        visualDriftYaw: 0,
+        visualRoll: 0,
+        camAngle: startAngle,
+        camX: initCamX,
+        camZ: initCamZ,
+        camFov: 64,
         left: false,
         right: false,
         drift: false,
@@ -1185,8 +1207,14 @@ export default class TurboKart3DHost {
       const nearest = this.getNearestTrackInfo(r.x, r.z);
       const offRoad = nearest.dist > trackDef.roadWidth * 0.54;
 
+      // Smooth exponential steering ramp (eliminates twitchy snap turns)
+      const steerRate = steerInput !== 0 ? 7.2 : 10.5;
+      const steerAlpha = 1 - Math.exp(-steerRate * dt);
+      r.steerCurrent += (steerInput - r.steerCurrent) * steerAlpha;
+      if (Math.abs(r.steerCurrent) < 0.005 && steerInput === 0) r.steerCurrent = 0;
+
       // Drift charging
-      if (r.drift && Math.abs(steerInput) > 0 && r.speed > 18 && r.spinTimer <= 0) {
+      if (r.drift && Math.abs(r.steerCurrent) > 0.25 && r.speed > 18 && r.spinTimer <= 0) {
         r.driftCharge += dt;
       } else if (!r.drift) {
         r.driftCharge = 0;
@@ -1205,18 +1233,20 @@ export default class TurboKart3DHost {
         r.speed = Math.max(targetMax, r.speed - 28 * dt);
       }
 
-      // Steering turn rate
-      const turnMult = r.drift ? 1.38 : 1.0;
-      const speedFactor = Math.min(1, r.speed / 16);
+      // Smooth progressive turn rate with per-player steerSensitivity
+      const turnMult = r.drift ? 1.32 : 1.0;
+      const sens = r.isBot ? 1.0 : r.steerSensitivity || 1.0;
+      const speedFactor = Math.min(1, r.speed / 15);
       if (r.spinTimer <= 0) {
-        r.angle = normalizeAngle(r.angle + steerInput * stats.turn * turnMult * speedFactor * dt);
+        r.angle = normalizeAngle(r.angle + r.steerCurrent * stats.turn * turnMult * sens * speedFactor * dt);
       }
 
-      // Move kart
-      r.x += Math.sin(r.angle) * r.speed * dt;
-      r.z += Math.cos(r.angle) * r.speed * dt;
+      // Move kart (with subtle lateral slip while drifting)
+      const moveAngle = r.angle - (r.drift ? r.steerCurrent * 0.14 : 0);
+      r.x += Math.sin(moveAngle) * r.speed * dt;
+      r.z += Math.cos(moveAngle) * r.speed * dt;
 
-      // Soft outer barrier so nobody drives off the map
+      // Soft outer barrier glide (gently aligns kart with track tangent instead of snagging)
       const after = this.getNearestTrackInfo(r.x, r.z);
       const maxOffset = trackDef.roadWidth * 0.85;
       if (after.dist > maxOffset) {
@@ -1224,8 +1254,21 @@ export default class TurboKart3DHost {
         const pullZ = (after.sample.pos.z - r.z) / after.dist;
         r.x = after.sample.pos.x - pullX * maxOffset;
         r.z = after.sample.pos.z - pullZ * maxOffset;
-        r.speed *= 0.88;
+        r.speed *= 0.93;
+        const trackHeading = Math.atan2(after.sample.tangent.x, after.sample.tangent.z);
+        r.angle = normalizeAngle(r.angle + normalizeAngle(trackHeading - r.angle) * Math.min(1, 5 * dt));
       }
+
+      // Smooth Chase Camera state per racer (glides smoothly around turns!)
+      const camAngAlpha = 1 - Math.exp(-6.8 * dt);
+      r.camAngle = normalizeAngle(r.camAngle + normalizeAngle(r.angle - r.camAngle) * camAngAlpha);
+      const targetCamX = r.x - Math.sin(r.camAngle) * 11.6;
+      const targetCamZ = r.z - Math.cos(r.camAngle) * 11.6;
+      const camPosAlpha = 1 - Math.exp(-11 * dt);
+      r.camX += (targetCamX - r.camX) * camPosAlpha;
+      r.camZ += (targetCamZ - r.camZ) * camPosAlpha;
+      const targetFov = r.boostTimer > 0 ? 77 : r.drift ? 68 : 64;
+      r.camFov += (targetFov - r.camFov) * (1 - Math.exp(-7 * dt));
 
       // Boost Pads check
       for (const bt of trackDef.boostTs) {
@@ -1284,16 +1327,22 @@ export default class TurboKart3DHost {
       r.lastT = curT;
       r.progress = r.finished ? 1000 - r.finishTime : (r.lap - 1) + curT;
 
-      // Sync 3D Kart Mesh transforms
+      // Sync 3D Kart Mesh transforms (smooth drift yaw + lean body roll)
+      const targetDriftYaw = r.drift ? r.steerCurrent * 0.28 : 0;
+      r.visualDriftYaw += (targetDriftYaw - r.visualDriftYaw) * (1 - Math.exp(-10 * dt));
+      const targetRoll = -r.steerCurrent * (r.drift ? 0.14 : 0.08);
+      r.visualRoll += (targetRoll - r.visualRoll) * (1 - Math.exp(-10 * dt));
+
       if (r.mesh) {
         r.mesh.position.set(r.x, 0, r.z);
-        const visualYaw = r.angle + (r.spinTimer > 0 ? r.spinTimer * 12 : r.drift ? steerInput * 0.24 : 0);
+        const visualYaw = r.angle + (r.spinTimer > 0 ? r.spinTimer * 12 : r.visualDriftYaw);
         r.mesh.rotation.y = visualYaw;
+        r.mesh.rotation.z = r.spinTimer > 0 ? 0 : r.visualRoll;
 
         const { wheels, flames, flameMat, shield } = r.mesh.userData;
         for (let w = 0; w < wheels.length; w++) {
           wheels[w].rotation.x += r.speed * dt * 0.45;
-          if (w < 2) wheels[w].rotation.y = steerInput * 0.35;
+          if (w < 2) wheels[w].rotation.y = r.steerCurrent * 0.4;
         }
         const showFlames = r.boostTimer > 0 || r.driftCharge >= 0.75;
         if (flameMat) {
@@ -1614,15 +1663,12 @@ export default class TurboKart3DHost {
       this.renderer.setScissor(v.x, glY, v.w, v.h);
 
       cam.aspect = v.w / v.h;
-      cam.fov = r.boostTimer > 0 ? 78 : 65;
+      cam.fov = r.camFov || 64;
       cam.updateProjectionMatrix();
 
-      const camDist = 11.5;
       const camHeight = 5.4;
-      const desiredX = r.x - Math.sin(r.angle) * camDist;
-      const desiredZ = r.z - Math.cos(r.angle) * camDist;
-      cam.position.set(desiredX, camHeight, desiredZ);
-      cam.lookAt(r.x + Math.sin(r.angle) * 12, 1.5, r.z + Math.cos(r.angle) * 12);
+      cam.position.set(r.camX, camHeight, r.camZ);
+      cam.lookAt(r.x + Math.sin(r.camAngle) * 12, 1.5, r.z + Math.cos(r.camAngle) * 12);
 
       this.renderer.render(this.scene, cam);
     });

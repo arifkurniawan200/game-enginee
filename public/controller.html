@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Mobile Controller — Party Game Engine</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
@@ -20,6 +20,35 @@
     }
     #dynamic-pad {
       touch-action: pan-y;
+    }
+    .kart-fixed-pad {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+      background: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #0b1120 58%, #050814 100%);
+    }
+    .kart-fixed-pad.is-rotated {
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      width: 100dvh;
+      height: 100dvw;
+      transform: translate(-50%, -50%) rotate(90deg);
+      transform-origin: center center;
+    }
+    .kart-pad-btn {
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: transform 60ms ease, filter 60ms ease, border-color 80ms ease;
+    }
+    .kart-pad-btn.is-pressed {
+      transform: scale(0.95);
+      filter: brightness(1.22);
+      border-color: #fbbf24 !important;
     }
   </style>
 </head>
