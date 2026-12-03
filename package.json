@@ -1,0 +1,15 @@
+{
+  "name": "game-enginee",
+  "version": "1.0.0",
+  "description": "Low-latency Dual-Client Party Game Engine (Jackbox-style) with modular game plugins",
+  "type": "module",
+  "main": "src/core/server.js",
+  "scripts": {
+    "start": "node src/core/server.js",
+    "dev": "node --watch src/core/server.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}

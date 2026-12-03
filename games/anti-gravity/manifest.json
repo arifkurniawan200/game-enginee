@@ -1,0 +1,22 @@
+{
+  "id": "anti-gravity",
+  "name": "Anti-Gravity Dash",
+  "description": "Balikkan gravitasi untuk melompati rintangan di lantai dan langit-langit arena!",
+  "minPlayers": 1,
+  "maxPlayers": 12,
+  "controllerLayout": {
+    "dpad": [
+      { "action": "LEFT", "label": "◀", "ariaLabel": "Kiri" },
+      { "action": "RIGHT", "label": "▶", "ariaLabel": "Kanan" }
+    ],
+    "actions": [
+      {
+        "action": "TOGGLE_GRAVITY",
+        "label": "INVERT GRAVITY",
+        "sublabel": "0.5s COOLDOWN",
+        "cooldownMs": 500,
+        "variant": "anti-gravity"
+      }
+    ]
+  }
+}
