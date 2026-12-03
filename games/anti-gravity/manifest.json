@@ -1,6 +1,7 @@
 {
   "id": "anti-gravity",
   "name": "Anti-Gravity Dash",
+  "icon": "▲▼",
   "description": "Balikkan gravitasi untuk melompati rintangan di lantai dan langit-langit arena!",
   "minPlayers": 1,
   "maxPlayers": 12,

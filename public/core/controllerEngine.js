@@ -1,4 +1,4 @@
-import { ACTION_BY_NAME, MSG, encodeClientInput } from '/shared/protocol.js';
+import { ACTION, ACTION_BY_NAME, EMOTES, MSG, encodeClientEmote, encodeClientInput } from '/shared/protocol.js';
 
 const joinScreen = document.getElementById('join-screen');
 const waitingScreen = document.getElementById('waiting-screen');
@@ -11,13 +11,28 @@ const joinError = document.getElementById('join-error');
 
 const waitingPlayerCard = document.getElementById('waiting-player-card');
 const waitingSlotLabel = document.getElementById('waiting-slot-label');
+const leaderBadge = document.getElementById('leader-badge');
 const playerAvatar = document.getElementById('player-avatar');
 const playerNameBadge = document.getElementById('player-name-badge');
 const waitingGameName = document.getElementById('waiting-game-name');
 
+const p1StoreControls = document.getElementById('p1-store-controls');
+const guestWaitingBox = document.getElementById('guest-waiting-box');
+const storePrevBtn = document.getElementById('store-prev-btn');
+const storeNextBtn = document.getElementById('store-next-btn');
+const p1GameTitle = document.getElementById('p1-game-title');
+const p1GameDesc = document.getElementById('p1-game-desc');
+const p1StartBtn = document.getElementById('p1-start-btn');
+
+const waitingEmoteBar = document.getElementById('waiting-emote-bar');
+const ctrlEmoteBar = document.getElementById('ctrl-emote-bar');
+
 const ctrlColorDot = document.getElementById('ctrl-color-dot');
 const ctrlPlayerName = document.getElementById('ctrl-player-name');
 const ctrlGameName = document.getElementById('ctrl-game-name');
+
+const standardPad = document.getElementById('standard-pad');
+const dynamicPad = document.getElementById('dynamic-pad');
 const dpadContainer = document.getElementById('dpad-container');
 const actionsContainer = document.getElementById('actions-container');
 
@@ -33,7 +48,10 @@ ws.binaryType = 'arraybuffer';
 
 let myPlayer = null;
 let currentGame = null;
+let availableGames = [];
+let ludoState = { phase: 'WAIT', message: 'Memuat permainan...' };
 const cooldownUntil = new Map();
+let lastEmoteAt = 0;
 
 function showScreen(screen) {
   joinScreen.classList.add('hidden');
@@ -48,12 +66,88 @@ function sendJson(payload) {
   }
 }
 
-function sendBinaryInput(actionName, pressed) {
+function sendBinaryInput(actionNameOrCode, pressed) {
   if (ws.readyState !== WebSocket.OPEN) return;
-  const code = ACTION_BY_NAME[actionName];
+  const code = typeof actionNameOrCode === 'number' ? actionNameOrCode : ACTION_BY_NAME[actionNameOrCode];
   if (!code) return;
   ws.send(encodeClientInput(code, pressed ? 1 : 0));
 }
+
+function sendEmote(emoteId) {
+  const now = performance.now();
+  if (now - lastEmoteAt < 450) return;
+  lastEmoteAt = now;
+  if (ws.readyState === WebSocket.OPEN) {
+    navigator.vibrate?.(12);
+    ws.send(encodeClientEmote(emoteId));
+  }
+}
+
+function renderEmoteButtons(container, compact = false) {
+  container.innerHTML = '';
+  EMOTES.forEach((emoji, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = compact
+      ? 'w-9 h-9 rounded-xl bg-white/10 active:scale-90 border border-white/15 text-base flex items-center justify-center transition'
+      : 'w-10 h-10 rounded-xl bg-white/10 active:scale-90 border border-white/15 text-lg flex items-center justify-center transition';
+    btn.textContent = emoji;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sendEmote(idx);
+    });
+    container.appendChild(btn);
+  });
+}
+
+renderEmoteButtons(waitingEmoteBar, false);
+renderEmoteButtons(ctrlEmoteBar, true);
+
+function updateWaitingStoreUI() {
+  const isLeader = Boolean(myPlayer?.isLeader);
+  if (isLeader) {
+    leaderBadge.classList.remove('hidden');
+    p1StoreControls.classList.remove('hidden');
+    guestWaitingBox.classList.add('hidden');
+  } else {
+    leaderBadge.classList.add('hidden');
+    p1StoreControls.classList.add('hidden');
+    guestWaitingBox.classList.remove('hidden');
+  }
+
+  const gameName = currentGame?.name || 'Menunggu...';
+  waitingGameName.textContent = gameName;
+  p1GameTitle.textContent = `${currentGame?.icon ? currentGame.icon + ' ' : ''}${gameName}`;
+  p1GameDesc.textContent = currentGame?.description || '';
+}
+
+function cycleGame(delta) {
+  if (!myPlayer?.isLeader || availableGames.length === 0) return;
+  const idx = availableGames.findIndex((g) => g.id === currentGame?.id);
+  const nextIdx = ((idx === -1 ? 0 : idx) + delta + availableGames.length) % availableGames.length;
+  const nextGame = availableGames[nextIdx];
+  currentGame = nextGame;
+  updateWaitingStoreUI();
+  navigator.vibrate?.(10);
+  sendJson({ type: MSG.SELECT_GAME, gameId: nextGame.id });
+}
+
+storePrevBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  cycleGame(-1);
+});
+
+storeNextBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  cycleGame(1);
+});
+
+p1StartBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!myPlayer?.isLeader) return;
+  navigator.vibrate?.(20);
+  sendJson({ type: MSG.START_GAME });
+});
 
 function bindHoldButton(btn, actionName) {
   let activePointerId = null;
@@ -107,8 +201,159 @@ function bindTriggerButton(btn, actionCfg) {
   });
 }
 
+function renderLudoPad() {
+  dynamicPad.innerHTML = '';
+  const state = ludoState || {};
+  const playerColor = myPlayer?.color || '#22d3ee';
+
+  if (state.phase === 'ROLL') {
+    const info = document.createElement('div');
+    info.className = 'text-center space-y-1';
+    info.innerHTML = `
+      <span class="inline-block px-3 py-1 rounded-full text-xs font-black bg-emerald-400 text-slate-950 uppercase">Giliran Kamu!</span>
+      <p class="text-xs text-indigo-200">${state.hint || 'Ketuk untuk melempar dadu'}</p>
+    `;
+
+    const rollBtn = document.createElement('button');
+    rollBtn.type = 'button';
+    rollBtn.className =
+      'w-full h-48 rounded-3xl border-2 border-white/40 text-slate-950 shadow-[0_8px_0_rgba(15,23,42,0.6)] active:translate-y-1 flex flex-col items-center justify-center gap-2 transition';
+    rollBtn.style.background = playerColor;
+    rollBtn.innerHTML = `
+      <span class="text-5xl">🎲</span>
+      <span class="text-2xl font-black tracking-wide">LEMPAR DADU</span>
+      <span class="text-xs font-extrabold opacity-80">Tap Sekarang!</span>
+    `;
+    rollBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(20);
+      sendBinaryInput(ACTION.ACTION, 1);
+    });
+
+    dynamicPad.appendChild(info);
+    dynamicPad.appendChild(rollBtn);
+    return;
+  }
+
+  if (state.phase === 'PICK_TOKEN') {
+    const header = document.createElement('div');
+    header.className = 'flex items-center justify-between bg-slate-950/70 border border-white/15 rounded-2xl px-4 py-2.5';
+    header.innerHTML = `
+      <span class="text-xs font-black text-amber-300">DADU: ${state.dice} • PILIH BIDAK</span>
+      <span class="text-xs text-indigo-200">${state.dice === 6 ? 'Bonus Lempar!' : 'Pilih langkah'}</span>
+    `;
+    dynamicPad.appendChild(header);
+
+    const grid = document.createElement('div');
+    grid.className = 'grid grid-cols-2 gap-3';
+
+    const movesByIndex = new Map((state.validMoves || []).map((m) => [m.tokenIndex, m]));
+    const tokenActions = [ACTION.TOKEN_0, ACTION.TOKEN_1, ACTION.TOKEN_2, ACTION.TOKEN_3];
+
+    for (let i = 0; i < 4; i++) {
+      const move = movesByIndex.get(i);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+
+      if (move) {
+        btn.className =
+          'p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 shadow-[0_4px_0_rgba(15,23,42,0.7)] active:translate-y-0.5 transition bg-slate-950/80 text-white';
+        btn.style.borderColor = move.captures ? '#fbbf24' : playerColor;
+        btn.innerHTML = `
+          <span class="w-8 h-8 rounded-full flex items-center justify-center font-black text-sm text-slate-950" style="background:${playerColor}">
+            ${i + 1}
+          </span>
+          <span class="text-sm font-black mt-1">Bidak #${i + 1}</span>
+          <span class="text-xs font-bold ${move.captures ? 'text-amber-300' : 'text-cyan-300'}">${move.label}</span>
+        `;
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          navigator.vibrate?.(16);
+          sendBinaryInput(tokenActions[i], 1);
+        });
+      } else {
+        btn.disabled = true;
+        btn.className =
+          'p-4 rounded-2xl border border-white/10 bg-white/5 opacity-40 flex flex-col items-center justify-center gap-1';
+        btn.innerHTML = `
+          <span class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-800 text-slate-400">
+            ${i + 1}
+          </span>
+          <span class="text-sm font-bold text-slate-400 mt-1">Bidak #${i + 1}</span>
+          <span class="text-xs text-slate-500">Tidak bisa jalan</span>
+        `;
+      }
+      grid.appendChild(btn);
+    }
+
+    dynamicPad.appendChild(grid);
+    return;
+  }
+
+  if (state.phase === 'GAME_OVER') {
+    const isWinner = state.winnerSlot === myPlayer?.slot;
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/80 border-2 border-amber-400 rounded-3xl p-6 text-center space-y-4 shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">${isWinner ? '🏆' : '🎉'}</div>
+      <h2 class="text-xl font-black text-white">${isWinner ? 'KAMU MENANG!' : `${state.winnerName} Menang!`}</h2>
+      <p class="text-xs text-indigo-200">${state.rankText || 'Pertandingan Ludo selesai'}</p>
+    `;
+
+    if (myPlayer?.isLeader) {
+      const rematchBtn = document.createElement('button');
+      rematchBtn.type = 'button';
+      rematchBtn.className =
+        'w-full py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5';
+      rematchBtn.textContent = 'MAIN LAGI (REMATCH)';
+      rematchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendBinaryInput(ACTION.REMATCH, 1);
+      });
+
+      const storeBtn = document.createElement('button');
+      storeBtn.type = 'button';
+      storeBtn.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white active:scale-95';
+      storeBtn.textContent = 'KEMBALI KE STORE GAME';
+      storeBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+
+      card.appendChild(rematchBtn);
+      card.appendChild(storeBtn);
+    }
+
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // Default WAIT phase
+  const waitCard = document.createElement('div');
+  waitCard.className = 'bg-slate-950/70 border border-white/15 rounded-3xl p-6 text-center space-y-3 shadow-xl';
+  waitCard.innerHTML = `
+    <div class="text-3xl">${state.dice ? '🎲' : '⏳'}</div>
+    <p class="text-xs font-bold uppercase tracking-widest text-indigo-200">${state.turnTitle || 'Menunggu Giliran'}</p>
+    <p class="text-base font-black text-white">${state.message || 'Perhatikan layar TV...'}</p>
+    ${state.dice ? `<span class="inline-block px-3 py-1 rounded-full text-xs font-black bg-white/10 text-amber-300">Dadu: ${state.dice}</span>` : ''}
+    <p class="text-[11px] text-slate-400 pt-1">Gunakan tombol emoji di kanan atas untuk bereaksi!</p>
+  `;
+  dynamicPad.appendChild(waitCard);
+}
+
 function renderControllerLayout(game) {
   ctrlGameName.textContent = game?.name || 'Game';
+
+  if (game?.controllerType === 'ludo-pad') {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderLudoPad();
+    return;
+  }
+
+  dynamicPad.classList.add('hidden');
+  standardPad.classList.remove('hidden');
   dpadContainer.innerHTML = '';
   actionsContainer.innerHTML = '';
 
@@ -173,6 +418,8 @@ ws.addEventListener('message', (event) => {
     case MSG.JOIN_OK:
       myPlayer = msg.player;
       currentGame = msg.game;
+      availableGames = msg.games || [];
+
       waitingPlayerCard.style.borderColor = myPlayer.color;
       waitingSlotLabel.textContent = `P${myPlayer.slot + 1}`;
       playerAvatar.style.background = myPlayer.color;
@@ -181,7 +428,7 @@ ws.addEventListener('message', (event) => {
 
       ctrlColorDot.style.background = myPlayer.color;
       ctrlPlayerName.textContent = myPlayer.nickname;
-      waitingGameName.textContent = currentGame?.name || 'Menunggu...';
+      updateWaitingStoreUI();
 
       if (msg.phase === 'PLAYING' && currentGame) {
         renderControllerLayout(currentGame);
@@ -191,15 +438,36 @@ ws.addEventListener('message', (event) => {
       }
       break;
 
+    case MSG.LEADER_CHANGED:
+      if (myPlayer && myPlayer.slot === msg.leaderSlot) {
+        myPlayer.isLeader = true;
+        updateWaitingStoreUI();
+        if (currentGame?.controllerType === 'ludo-pad' && ludoState?.phase === 'GAME_OVER') {
+          renderLudoPad();
+        }
+      }
+      break;
+
     case MSG.GAME_SELECTED:
       currentGame = msg.game;
-      waitingGameName.textContent = currentGame?.name || 'Menunggu...';
+      updateWaitingStoreUI();
       break;
 
     case MSG.GAME_STARTED:
       currentGame = msg.game;
+      ludoState = { phase: 'WAIT', message: 'Menyiapkan papan Ludo...' };
       renderControllerLayout(currentGame);
       showScreen(controllerScreen);
+      break;
+
+    case MSG.HOST_STATE:
+      if (msg.vibrateMs > 0) {
+        navigator.vibrate?.(msg.vibrateMs);
+      }
+      ludoState = msg.state || {};
+      if (currentGame?.controllerType === 'ludo-pad') {
+        renderLudoPad();
+      }
       break;
 
     case MSG.LOBBY_STATE:

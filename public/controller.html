@@ -66,43 +66,85 @@
     </form>
   </main>
 
-  <!-- WAITING LOBBY SCREEN -->
-  <main id="waiting-screen" class="hidden relative z-10 flex-1 flex flex-col items-center justify-center p-6 text-center gap-5">
-    <div id="waiting-player-card" class="relative rounded-3xl px-8 py-6 bg-slate-950/70 backdrop-blur-md border-2 border-white/20 shadow-2xl flex flex-col items-center gap-3 min-w-[240px]">
-      <span id="waiting-slot-label" class="absolute top-3 left-4 text-xs font-black opacity-75">P1</span>
-      <span class="absolute top-3.5 right-4 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
-      <div id="player-avatar" class="w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-black text-slate-950 shadow-lg">
+  <!-- WAITING LOBBY SCREEN (with P1 Remote Store Control) -->
+  <main id="waiting-screen" class="hidden relative z-10 flex-1 flex flex-col items-center justify-center p-5 text-center gap-4 max-w-md w-full mx-auto">
+    <div id="waiting-player-card" class="relative rounded-3xl px-6 py-4 bg-slate-950/70 backdrop-blur-md border-2 border-white/20 shadow-2xl flex items-center gap-4 w-full">
+      <div id="player-avatar" class="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-black text-slate-950 shadow-lg shrink-0">
         P
       </div>
-      <span id="player-name-badge" class="font-black text-xl text-white">Player</span>
-      <span class="px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white/10 text-emerald-300">
-        Controller Terhubung
-      </span>
+      <div class="text-left min-w-0 flex-1">
+        <div class="flex items-center gap-2">
+          <span id="waiting-slot-label" class="text-xs font-black opacity-80">P1</span>
+          <span id="leader-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">LEADER</span>
+        </div>
+        <p id="player-name-badge" class="font-black text-lg text-white truncate">Player</p>
+        <p class="text-[11px] font-semibold text-emerald-300">Controller Terhubung</p>
+      </div>
     </div>
 
-    <div class="bg-slate-950/60 border border-white/15 rounded-2xl px-6 py-4 max-w-xs w-full space-y-1.5">
+    <!-- P1 Remote Game Store Picker -->
+    <section id="p1-store-controls" class="hidden w-full bg-slate-950/75 backdrop-blur-md border-2 border-amber-400/60 rounded-3xl p-4 space-y-3 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-black uppercase tracking-widest text-amber-300">Remote Store (HP Kamu)</span>
+        <span class="text-[11px] text-indigo-200">Pilih Game TV</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="store-prev-btn" type="button" class="w-12 h-14 rounded-2xl bg-white/10 active:scale-95 border border-white/20 text-xl font-black">
+          ◀
+        </button>
+        <div class="flex-1 bg-indigo-950/80 border border-white/15 rounded-2xl px-3 py-2.5 min-w-0">
+          <p id="p1-game-title" class="text-sm font-black text-white truncate">Ludo Party</p>
+          <p id="p1-game-desc" class="text-[11px] text-indigo-200 truncate">4-Player Board</p>
+        </div>
+        <button id="store-next-btn" type="button" class="w-12 h-14 rounded-2xl bg-white/10 active:scale-95 border border-white/20 text-xl font-black">
+          ▶
+        </button>
+      </div>
+      <button
+        id="p1-start-btn"
+        type="button"
+        class="w-full py-3.5 rounded-2xl font-black text-sm tracking-wide bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 transition"
+      >
+        GAS MAIN! ▶
+      </button>
+    </section>
+
+    <!-- Non-Leader Waiting Card -->
+    <section id="guest-waiting-box" class="w-full bg-slate-950/60 border border-white/15 rounded-3xl px-5 py-4 space-y-1.5">
       <p class="text-[11px] font-bold uppercase tracking-widest text-indigo-200">Cartridge Aktif</p>
-      <h2 id="waiting-game-name" class="text-xl font-black text-amber-300">Anti-Gravity Dash</h2>
-      <p class="text-xs text-slate-300 pt-1">Menunggu Host menekan <strong>GAS MAIN!</strong> di layar TV...</p>
+      <h2 id="waiting-game-name" class="text-xl font-black text-amber-300">Ludo Party</h2>
+      <p class="text-xs text-slate-300 pt-1">Menunggu <strong>Player 1</strong> memilih game &amp; menekan mulai...</p>
+    </section>
+
+    <!-- Lobby Emote Bar -->
+    <div class="w-full flex items-center justify-between gap-2 bg-slate-950/55 border border-white/10 rounded-2xl px-4 py-2.5">
+      <span class="text-xs font-bold text-indigo-200">Kirim Emote ke TV:</span>
+      <div id="waiting-emote-bar" class="flex items-center gap-2"></div>
     </div>
   </main>
 
   <!-- ACTIVE CONTROLLER SCREEN -->
   <main id="controller-screen" class="hidden relative z-10 flex-1 flex flex-col h-full">
-    <header class="flex items-center justify-between px-4 py-2.5 bg-slate-950/75 backdrop-blur-md border-b border-white/15 shrink-0">
-      <div class="flex items-center gap-2.5">
-        <span id="ctrl-color-dot" class="w-3.5 h-3.5 rounded-full shadow"></span>
-        <span id="ctrl-player-name" class="font-extrabold text-sm text-white">Player</span>
+    <header class="flex items-center justify-between px-4 py-2 bg-slate-950/80 backdrop-blur-md border-b border-white/15 shrink-0 gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="ctrl-color-dot" class="w-3.5 h-3.5 rounded-full shadow shrink-0"></span>
+        <span id="ctrl-player-name" class="font-extrabold text-sm text-white truncate">Player</span>
+        <span id="ctrl-game-name" class="hidden sm:inline px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">Game</span>
       </div>
-      <span id="ctrl-game-name" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-400 text-slate-950">Game</span>
+      <!-- In-Game Quick Emotes -->
+      <div id="ctrl-emote-bar" class="flex items-center gap-1.5 shrink-0"></div>
     </header>
 
-    <div class="flex-1 flex items-center justify-between gap-4 p-4 sm:p-8">
-      <!-- Left: D-Pad Container -->
-      <div id="dpad-container" class="flex items-center gap-3 sm:gap-4 h-full max-h-56"></div>
+    <!-- Dynamic Gamepad Stage -->
+    <div id="controller-body" class="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
+      <!-- Standard D-pad + Actions container -->
+      <div id="standard-pad" class="flex-1 flex items-center justify-between gap-4">
+        <div id="dpad-container" class="flex items-center gap-3 sm:gap-4 h-full max-h-56"></div>
+        <div id="actions-container" class="flex items-center justify-end gap-3 h-full max-h-56 flex-1"></div>
+      </div>
 
-      <!-- Right: Action Buttons Container -->
-      <div id="actions-container" class="flex items-center justify-end gap-3 h-full max-h-56 flex-1"></div>
+      <!-- Dynamic State-Driven Container (e.g. Ludo) -->
+      <div id="dynamic-pad" class="hidden flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3"></div>
     </div>
   </main>
 

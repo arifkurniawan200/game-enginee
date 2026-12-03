@@ -103,6 +103,8 @@ async function bootstrap() {
         const buf = data instanceof Uint8Array ? data : new Uint8Array(data);
         if (buf.length >= 3 && buf[0] === BIN_OP.INPUT) {
           roomManager.handleBinaryInput(ws, buf);
+        } else if (buf.length >= 2 && buf[0] === BIN_OP.EMOTE) {
+          roomManager.handleBinaryEmote(ws, buf);
         }
         return;
       }
@@ -129,6 +131,9 @@ async function bootstrap() {
           break;
         case MSG.RETURN_TO_LOBBY:
           roomManager.returnToLobby(ws);
+          break;
+        case MSG.HOST_TO_PLAYER:
+          roomManager.relayHostToPlayer(ws, msg);
           break;
       }
     });

@@ -1,12 +1,12 @@
 import { MAX_PLAYERS_PER_ROOM, ROOM_ID_LENGTH } from '../config.js';
-import { MSG, encodeHostInput } from '../shared/protocol.js';
+import { EMOTES, MSG, encodeHostEmote, encodeHostInput } from '../shared/protocol.js';
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [
-  '#22d3ee', // Cyan
-  '#f43f5e', // Rose
-  '#a3e635', // Lime
-  '#facc15', // Yellow
+  '#22d3ee', // Cyan (P1)
+  '#f43f5e', // Rose (P2)
+  '#a3e635', // Lime (P3)
+  '#facc15', // Yellow (P4)
   '#c084fc', // Purple
   '#fb923c', // Orange
   '#38bdf8', // Sky
@@ -45,15 +45,27 @@ export class RoomManager {
     }
   }
 
+  getAuthorizedRoom(ws) {
+    const meta = this.socketMeta.get(ws);
+    if (!meta) return null;
+    const room = this.rooms.get(meta.roomId);
+    if (!room) return null;
+
+    if (meta.role === 'host') return room;
+    if (meta.role === 'player' && meta.slot === room.leaderSlot) return room;
+    return null;
+  }
+
   createRoom(hostWs, baseUrl) {
     const roomId = this.generateRoomId();
     const games = this.gameRegistry.listManifests();
-    const defaultGameId = games[0]?.id || null;
+    const defaultGameId = games.find((g) => g.id === 'ludo')?.id || games[0]?.id || null;
 
     const room = {
       id: roomId,
       hostWs,
       players: new Map(), // slot -> { slot, id, nickname, color, ws, state: {} }
+      leaderSlot: null,
       selectedGameId: defaultGameId,
       phase: 'LOBBY', // 'LOBBY' | 'PLAYING'
     };
@@ -97,6 +109,11 @@ export class RoomManager {
       }
     }
 
+    if (room.leaderSlot === null) {
+      room.leaderSlot = slot;
+    }
+    const isLeader = slot === room.leaderSlot;
+
     const player = {
       slot,
       id: `p${slot}`,
@@ -109,26 +126,38 @@ export class RoomManager {
     room.players.set(slot, player);
     this.socketMeta.set(playerWs, { role: 'player', roomId, slot });
 
+    const games = this.gameRegistry.listManifests();
     const game = this.gameRegistry.get(room.selectedGameId);
 
     this.sendJson(playerWs, {
       type: MSG.JOIN_OK,
       roomId,
-      player: { slot: player.slot, id: player.id, nickname: player.nickname, color: player.color },
+      player: {
+        slot: player.slot,
+        id: player.id,
+        nickname: player.nickname,
+        color: player.color,
+        isLeader,
+      },
       phase: room.phase,
       game: game?.manifest || null,
+      games,
     });
 
     this.sendJson(room.hostWs, {
       type: MSG.PLAYER_JOINED,
-      player: { slot: player.slot, id: player.id, nickname: player.nickname, color: player.color },
+      player: {
+        slot: player.slot,
+        id: player.id,
+        nickname: player.nickname,
+        color: player.color,
+        isLeader,
+      },
     });
   }
 
-  selectGame(hostWs, gameId) {
-    const meta = this.socketMeta.get(hostWs);
-    if (!meta || meta.role !== 'host') return;
-    const room = this.rooms.get(meta.roomId);
+  selectGame(ws, gameId) {
+    const room = this.getAuthorizedRoom(ws);
     if (!room) return;
 
     const game = this.gameRegistry.get(gameId);
@@ -142,14 +171,15 @@ export class RoomManager {
     }
   }
 
-  startGame(hostWs) {
-    const meta = this.socketMeta.get(hostWs);
-    if (!meta || meta.role !== 'host') return;
-    const room = this.rooms.get(meta.roomId);
+  startGame(ws) {
+    const room = this.getAuthorizedRoom(ws);
     if (!room) return;
 
     const game = this.gameRegistry.get(room.selectedGameId);
     if (!game) return;
+
+    const minPlayers = game.manifest.minPlayers ?? 1;
+    if (room.players.size < minPlayers) return;
 
     room.phase = 'PLAYING';
     for (const p of room.players.values()) {
@@ -165,6 +195,7 @@ export class RoomManager {
       id: p.id,
       nickname: p.nickname,
       color: p.color,
+      isLeader: p.slot === room.leaderSlot,
     }));
 
     const payload = {
@@ -179,10 +210,8 @@ export class RoomManager {
     }
   }
 
-  returnToLobby(hostWs) {
-    const meta = this.socketMeta.get(hostWs);
-    if (!meta || meta.role !== 'host') return;
-    const room = this.rooms.get(meta.roomId);
+  returnToLobby(ws) {
+    const room = this.getAuthorizedRoom(ws);
     if (!room) return;
 
     room.phase = 'LOBBY';
@@ -191,6 +220,22 @@ export class RoomManager {
     for (const p of room.players.values()) {
       this.sendJson(p.ws, payload);
     }
+  }
+
+  relayHostToPlayer(hostWs, msg) {
+    const meta = this.socketMeta.get(hostWs);
+    if (!meta || meta.role !== 'host') return;
+    const room = this.rooms.get(meta.roomId);
+    if (!room) return;
+
+    const player = room.players.get(msg.targetSlot);
+    if (!player) return;
+
+    this.sendJson(player.ws, {
+      type: MSG.HOST_STATE,
+      state: msg.state || {},
+      vibrateMs: Number(msg.vibrateMs) || 0,
+    });
   }
 
   /**
@@ -222,6 +267,24 @@ export class RoomManager {
     }
   }
 
+  /**
+   * Instant binary emote relay (works in LOBBY and PLAYING)
+   */
+  handleBinaryEmote(playerWs, data) {
+    const meta = this.socketMeta.get(playerWs);
+    if (!meta || meta.role !== 'player') return;
+
+    const room = this.rooms.get(meta.roomId);
+    if (!room) return;
+
+    const emoteId = data[1];
+    if (emoteId >= EMOTES.length) return;
+
+    if (room.hostWs && room.hostWs.readyState === 1) {
+      room.hostWs.send(encodeHostEmote(meta.slot, emoteId), { binary: true });
+    }
+  }
+
   handleDisconnect(ws) {
     const meta = this.socketMeta.get(ws);
     if (!meta) return;
@@ -239,6 +302,17 @@ export class RoomManager {
       const player = room.players.get(meta.slot);
       if (player) {
         room.players.delete(meta.slot);
+
+        // Promote next connected player to leader if current leader left
+        if (room.leaderSlot === meta.slot) {
+          const nextLeader = Array.from(room.players.values()).sort((a, b) => a.slot - b.slot)[0];
+          room.leaderSlot = nextLeader ? nextLeader.slot : null;
+          if (nextLeader) {
+            this.sendJson(nextLeader.ws, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
+            this.sendJson(room.hostWs, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
+          }
+        }
+
         this.sendJson(room.hostWs, {
           type: MSG.PLAYER_LEFT,
           player: { slot: player.slot, id: player.id, nickname: player.nickname },

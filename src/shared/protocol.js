@@ -2,14 +2,18 @@
  * Shared Low-Latency Protocol (Node.js + Browser ESM)
  *
  * - Control/Lifecycle events use JSON (infrequent).
- * - Real-time gameplay inputs use 3-4 byte Binary Uint8Array frames
+ * - Real-time gameplay inputs & emotes use 2-4 byte Binary Uint8Array frames
  *   to eliminate JSON.stringify / JSON.parse overhead on every button press.
  */
 
 export const BIN_OP = {
   INPUT: 0x01,        // Phone -> Server: [BIN_OP.INPUT, actionCode, state(0|1)]
   PLAYER_INPUT: 0x02, // Server -> Host: [BIN_OP.PLAYER_INPUT, playerSlot, actionCode, state(0|1)]
+  EMOTE: 0x03,        // Phone -> Server: [BIN_OP.EMOTE, emoteId]
+  PLAYER_EMOTE: 0x04, // Server -> Host: [BIN_OP.PLAYER_EMOTE, playerSlot, emoteId]
 };
+
+export const EMOTES = ['😂', '😭', '🔥', '👏'];
 
 export const ACTION = {
   LEFT: 1,
@@ -19,6 +23,11 @@ export const ACTION = {
   JUMP: 5,
   ACTION: 6,
   TOGGLE_GRAVITY: 7,
+  TOKEN_0: 8,
+  TOKEN_1: 9,
+  TOKEN_2: 10,
+  TOKEN_3: 11,
+  REMATCH: 12,
 };
 
 export const ACTION_BY_NAME = {
@@ -29,6 +38,11 @@ export const ACTION_BY_NAME = {
   JUMP: ACTION.JUMP,
   ACTION: ACTION.ACTION,
   TOGGLE_GRAVITY: ACTION.TOGGLE_GRAVITY,
+  TOKEN_0: ACTION.TOKEN_0,
+  TOKEN_1: ACTION.TOKEN_1,
+  TOKEN_2: ACTION.TOKEN_2,
+  TOKEN_3: ACTION.TOKEN_3,
+  REMATCH: ACTION.REMATCH,
 };
 
 export const NAME_BY_ACTION = Object.fromEntries(
@@ -36,7 +50,7 @@ export const NAME_BY_ACTION = Object.fromEntries(
 );
 
 export const MSG = {
-  // Host -> Server
+  // Host or Leader (P1) -> Server
   CREATE_ROOM: 'CREATE_ROOM',
   SELECT_GAME: 'SELECT_GAME',
   START_GAME: 'START_GAME',
@@ -54,6 +68,11 @@ export const MSG = {
   JOIN_OK: 'JOIN_OK',
   JOIN_ERROR: 'JOIN_ERROR',
   HOST_DISCONNECTED: 'HOST_DISCONNECTED',
+  LEADER_CHANGED: 'LEADER_CHANGED',
+
+  // 2-Way State Sync: Host -> Server -> Specific Phone
+  HOST_TO_PLAYER: 'HOST_TO_PLAYER',
+  HOST_STATE: 'HOST_STATE',
 
   // Server -> Both
   GAME_SELECTED: 'GAME_SELECTED',
@@ -75,5 +94,20 @@ export function encodeHostInput(playerSlot, actionCode, pressed = 1) {
   buf[1] = playerSlot & 0xff;
   buf[2] = actionCode & 0xff;
   buf[3] = pressed ? 1 : 0;
+  return buf;
+}
+
+export function encodeClientEmote(emoteId) {
+  const buf = new Uint8Array(2);
+  buf[0] = BIN_OP.EMOTE;
+  buf[1] = emoteId & 0xff;
+  return buf;
+}
+
+export function encodeHostEmote(playerSlot, emoteId) {
+  const buf = new Uint8Array(3);
+  buf[0] = BIN_OP.PLAYER_EMOTE;
+  buf[1] = playerSlot & 0xff;
+  buf[2] = emoteId & 0xff;
   return buf;
 }

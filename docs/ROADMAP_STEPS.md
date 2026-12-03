@@ -12,11 +12,11 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
 - [x] **Step 3 — Dokumentasi End-to-End & Game Design Ludo 4-Player**
   - `docs/ARCHITECTURE_END_TO_END.md`
   - `docs/LUDO_GAME_DESIGN.md`
-- [ ] **Step 4 — Upgrade Core Protocol (Kontrol Store P1, 2-Way Sync `Host -> Phone`, & Emote Binary)**
-  - Izinkan `P1 (slot 0)` memilih game & memulai match dari HP
-  - Tambah relay binary `EMOTE` (`0x03`/`0x04`) & JSON `HOST_TO_PLAYER`
-- [ ] **Step 5 — Implementasi Game Ludo Party (4-Player + Smart AI Bot)**
-  - Buat `games/ludo/manifest.json` & `public/games/ludo/host.js`
-  - Tambah controller renderer `ludo-pad` di `public/core/controllerEngine.js`
-- [ ] **Step 6 — Pengujian E2E & Push ke GitHub**
-  - Uji alur P1 pilih Ludo via HP -> lempar dadu -> pilih bidak -> capture -> finish
+- [x] **Step 4 — Upgrade Core Protocol (Kontrol Store P1, 2-Way Sync `Host -> Phone`, & Emote Binary)**
+  - `P1 (slot 0 / leaderSlot)` bisa mengganti cartridge game & memulai match langsung dari HP
+  - Relay binary `EMOTE` (`0x03`/`0x04`) & JSON `HOST_TO_PLAYER` (`HOST_STATE` + haptic vibration)
+- [x] **Step 5 — Implementasi Game Ludo Party (4-Player + Smart AI Bot)**
+  - `games/ludo/manifest.json` & `public/games/ludo/host.js` (Papan 15×15, 8 Zona Aman, Capture, Bonus Roll, Smart AI Bot)
+  - Controller renderer `ludo-pad` di `public/core/controllerEngine.js` (Lempar Dadu, Pilih Bidak #1–#4, Emote Bar, Rematch/Store)
+- [x] **Step 6 — Pengujian E2E & Push ke GitHub**
+  - Terverifikasi alur `P1` pilih Ludo via HP -> Emote binary -> `HOST_TO_PLAYER` -> Lempar dadu -> Zona Aman & Capture -> Push ke `main`

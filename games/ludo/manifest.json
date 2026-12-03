@@ -1,0 +1,9 @@
+{
+  "id": "ludo",
+  "name": "Ludo Party (4P)",
+  "icon": "🎲",
+  "description": "Lempar dadu, kejar lawan di papan 15x15, dan masukkan 4 bidak ke finish! Kursi kosong otomatis diisi AI Bot.",
+  "minPlayers": 1,
+  "maxPlayers": 4,
+  "controllerType": "ludo-pad"
+}

@@ -1,4 +1,4 @@
-import { BIN_OP, MSG } from '/shared/protocol.js';
+import { BIN_OP, EMOTES, MSG } from '/shared/protocol.js';
 
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
@@ -10,14 +10,18 @@ const joinUrlEl = document.getElementById('join-url');
 const gameListEl = document.getElementById('game-list');
 const selectedGameTitleEl = document.getElementById('selected-game-title');
 const selectedGameDescEl = document.getElementById('selected-game-desc');
+const selectedGameIconEl = document.getElementById('selected-game-icon');
 const playerListEl = document.getElementById('player-list');
 const playerCountEl = document.getElementById('player-count');
 const startBtn = document.getElementById('start-btn');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
+const fullscreenBtn = document.getElementById('fullscreen-btn');
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
 const players = new Map(); // slot -> player
+const lobbyEmotes = new Map(); // slot -> { emoji, expiresAt }
+let leaderSlot = 0;
 let availableGames = [];
 let selectedGameId = null;
 let activeGameModule = null;
@@ -45,18 +49,21 @@ function renderGames() {
   const activeGame = availableGames.find((g) => g.id === selectedGameId) || availableGames[0];
   selectedGameTitleEl.textContent = activeGame ? activeGame.name : 'Belum ada game';
   selectedGameDescEl.textContent = activeGame?.description || '';
+  if (selectedGameIconEl) {
+    selectedGameIconEl.textContent = activeGame?.icon || '🎮';
+  }
 
   gameListEl.innerHTML = '';
   for (const game of availableGames) {
     const isSelected = game.id === selectedGameId;
     const pill = document.createElement('button');
     pill.type = 'button';
-    pill.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+    pill.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
       isSelected
         ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
         : 'bg-white/5 text-indigo-100 border-white/15 hover:bg-white/10'
     }`;
-    pill.textContent = game.name;
+    pill.textContent = `${game.icon ? game.icon + ' ' : ''}${game.name}`;
     pill.addEventListener('click', () => {
       selectedGameId = game.id;
       sendJson({ type: MSG.SELECT_GAME, gameId: game.id });
@@ -73,7 +80,7 @@ function renderPlayers() {
   const minPlayers = selectedGame?.minPlayers ?? 1;
   startBtn.disabled = players.size < minPlayers || !selectedGameId;
 
-  const connectedList = Array.from(players.values());
+  const connectedList = Array.from(players.values()).sort((a, b) => a.slot - b.slot);
   const totalSlots = Math.max(8, Math.ceil(connectedList.length / 4) * 4);
 
   playerListEl.innerHTML = '';
@@ -88,15 +95,25 @@ function renderPlayers() {
 
       const initial = escapeHtml((p.nickname || 'P').charAt(0).toUpperCase());
       const safeName = escapeHtml(p.nickname);
+      const isLeader = p.slot === leaderSlot;
+      const emote = lobbyEmotes.get(p.slot);
+      const showEmote = emote && emote.expiresAt > Date.now();
 
       card.innerHTML = `
-        <span class="absolute top-2 left-2.5 text-[11px] font-black opacity-75">P${i + 1}</span>
+        <span class="absolute top-2 left-2.5 text-[11px] font-black opacity-85">P${p.slot + 1}${isLeader ? ' ★' : ''}</span>
         <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]"></span>
+        ${
+          showEmote
+            ? `<div class="absolute -top-3 right-2 px-2 py-0.5 rounded-full bg-white text-base shadow-lg animate-bounce">${emote.emoji}</div>`
+            : ''
+        }
         <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl font-black text-slate-950 mt-1 shadow-md" style="background:${p.color}">
           ${initial}
         </div>
         <span class="font-extrabold text-sm text-white truncate w-full px-1">${safeName}</span>
-        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-indigo-100">Controller Siap</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+          isLeader ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-indigo-100'
+        }">${isLeader ? 'Remote Store' : 'Controller Siap'}</span>
       `;
       playerListEl.appendChild(card);
     } else {
@@ -119,8 +136,22 @@ async function startGameLoop(gameManifest, playersList) {
   gameScreen.classList.remove('hidden');
   hudGameNameEl.textContent = gameManifest.name;
 
+  const engineApi = {
+    sendToPlayer(targetSlot, state, vibrateMs = 0) {
+      sendJson({
+        type: MSG.HOST_TO_PLAYER,
+        targetSlot,
+        state,
+        vibrateMs,
+      });
+    },
+    returnToLobby() {
+      sendJson({ type: MSG.RETURN_TO_LOBBY });
+    },
+  };
+
   const mod = await import(`/games/${gameManifest.id}/host.js?t=${Date.now()}`);
-  activeGameModule = new mod.default(canvas, ctx, playersList);
+  activeGameModule = new mod.default(canvas, ctx, playersList, engineApi);
   if (typeof activeGameModule.init === 'function') {
     activeGameModule.init();
   }
@@ -163,7 +194,7 @@ ws.addEventListener('open', () => {
 });
 
 ws.addEventListener('message', (event) => {
-  // Fast path: 4-byte Binary input from Server -> Host
+  // Fast path: Binary frames from Server -> Host
   if (event.data instanceof ArrayBuffer) {
     const buf = new Uint8Array(event.data);
     if (buf.length >= 4 && buf[0] === BIN_OP.PLAYER_INPUT && activeGameModule) {
@@ -171,6 +202,19 @@ ws.addEventListener('message', (event) => {
       const actionCode = buf[2];
       const pressed = buf[3] === 1;
       activeGameModule.onInput(playerSlot, actionCode, pressed);
+    } else if (buf.length >= 3 && buf[0] === BIN_OP.PLAYER_EMOTE) {
+      const playerSlot = buf[1];
+      const emoteId = buf[2];
+      const emoji = EMOTES[emoteId];
+      if (!emoji) return;
+
+      if (activeGameModule?.onEmote) {
+        activeGameModule.onEmote(playerSlot, emoji);
+      } else {
+        lobbyEmotes.set(playerSlot, { emoji, expiresAt: Date.now() + 2200 });
+        renderPlayers();
+        setTimeout(renderPlayers, 2250);
+      }
     }
     return;
   }
@@ -195,11 +239,19 @@ ws.addEventListener('message', (event) => {
       break;
 
     case MSG.PLAYER_JOINED:
+      if (msg.player.isLeader) {
+        leaderSlot = msg.player.slot;
+      }
       players.set(msg.player.slot, msg.player);
       renderPlayers();
       if (activeGameModule?.onPlayerJoined) {
         activeGameModule.onPlayerJoined(msg.player);
       }
+      break;
+
+    case MSG.LEADER_CHANGED:
+      leaderSlot = msg.leaderSlot;
+      renderPlayers();
       break;
 
     case MSG.PLAYER_LEFT:
@@ -228,4 +280,12 @@ startBtn.addEventListener('click', () => {
 
 backLobbyBtn.addEventListener('click', () => {
   sendJson({ type: MSG.RETURN_TO_LOBBY });
+});
+
+fullscreenBtn?.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
 });
