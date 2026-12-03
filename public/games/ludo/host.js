@@ -1,11 +1,61 @@
 import { ACTION } from '/shared/protocol.js';
 
-const SEAT_THEMES = [
-  { name: 'Biru', color: '#22d3ee', dark: '#083344', startTrack: 0 },   // P1: Bottom-Left
-  { name: 'Merah', color: '#f43f5e', dark: '#4c0519', startTrack: 13 }, // P2: Top-Left
-  { name: 'Hijau', color: '#a3e635', dark: '#1a2e05', startTrack: 26 }, // P3: Top-Right
-  { name: 'Kuning', color: '#facc15', dark: '#451a03', startTrack: 39 }, // P4: Bottom-Right
-];
+const BOARD_THEMES = {
+  neon: {
+    id: 'neon',
+    label: 'Cyber Neon',
+    bgStops: ['#1e1b4b', '#0f172a', '#3b0764'],
+    frameBg: '#0f172a',
+    frameBorder: 'rgba(255,255,255,0.22)',
+    tileBg: '#1e293b',
+    tileStroke: '#334155',
+    starColor: '#fde047',
+    yardBg: 'rgba(255,255,255,0.08)',
+    slotBg: 'rgba(0,0,0,0.45)',
+    seats: [
+      { name: 'Biru', color: '#22d3ee', dark: '#083344', startTrack: 0 },
+      { name: 'Merah', color: '#f43f5e', dark: '#4c0519', startTrack: 13 },
+      { name: 'Hijau', color: '#a3e635', dark: '#1a2e05', startTrack: 26 },
+      { name: 'Kuning', color: '#facc15', dark: '#451a03', startTrack: 39 },
+    ],
+  },
+  classic: {
+    id: 'classic',
+    label: 'Kayu Klasik',
+    bgStops: ['#451a03', '#29150a', '#713f12'],
+    frameBg: '#fef3c7',
+    frameBorder: '#92400e',
+    tileBg: '#fffbeb',
+    tileStroke: '#d6d3d1',
+    starColor: '#d97706',
+    yardBg: 'rgba(255,255,255,0.85)',
+    slotBg: 'rgba(0,0,0,0.12)',
+    seats: [
+      { name: 'Biru', color: '#2563eb', dark: '#1e3a8a', startTrack: 0 },
+      { name: 'Merah', color: '#dc2626', dark: '#7f1d1d', startTrack: 13 },
+      { name: 'Hijau', color: '#16a34a', dark: '#14532d', startTrack: 26 },
+      { name: 'Kuning', color: '#eab308', dark: '#854d0e', startTrack: 39 },
+    ],
+  },
+  candy: {
+    id: 'candy',
+    label: 'Candy Arcade',
+    bgStops: ['#4c1d95', '#701a75', '#1e3a8a'],
+    frameBg: '#fdf2f8',
+    frameBorder: '#f472b6',
+    tileBg: '#ffffff',
+    tileStroke: '#f5d0fe',
+    starColor: '#ec4899',
+    yardBg: 'rgba(255,255,255,0.85)',
+    slotBg: 'rgba(15,23,42,0.12)',
+    seats: [
+      { name: 'Biru', color: '#38bdf8', dark: '#0284c7', startTrack: 0 },
+      { name: 'Merah', color: '#fb7185', dark: '#e11d48', startTrack: 13 },
+      { name: 'Hijau', color: '#4ade80', dark: '#16a34a', startTrack: 26 },
+      { name: 'Kuning', color: '#fbbf24', dark: '#d97706', startTrack: 39 },
+    ],
+  },
+};
 
 // Standard 52-cell clockwise outer Ludo track [col, row] on a 15x15 grid
 const MAIN_TRACK = [
@@ -23,29 +73,28 @@ const MAIN_TRACK = [
   [7, 14], [6, 14],
 ];
 
-// 8 Safe squares (4 start tiles + 4 star tiles)
 const SAFE_TRACK_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 const STAR_TRACK_INDICES = new Set([8, 21, 34, 47]);
 
 const HOME_STRETCHES = [
-  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]], // P1 Bottom -> Up
-  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],     // P2 Left -> Right
-  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],     // P3 Top -> Down
-  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]], // P4 Right -> Left
+  [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
+  [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+  [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+  [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
 ];
 
 const BASE_TOKEN_SLOTS = [
-  [[1.8, 10.8], [3.6, 10.8], [1.8, 12.6], [3.6, 12.6]], // P1 Bottom-Left
-  [[1.8, 1.8], [3.6, 1.8], [1.8, 3.6], [3.6, 3.6]],     // P2 Top-Left
-  [[10.8, 1.8], [12.6, 1.8], [10.8, 3.6], [12.6, 3.6]], // P3 Top-Right
-  [[10.8, 10.8], [12.6, 10.8], [10.8, 12.6], [12.6, 12.6]], // P4 Bottom-Right
+  [[1.8, 10.8], [3.6, 10.8], [1.8, 12.6], [3.6, 12.6]],
+  [[1.8, 1.8], [3.6, 1.8], [1.8, 3.6], [3.6, 3.6]],
+  [[10.8, 1.8], [12.6, 1.8], [10.8, 3.6], [12.6, 3.6]],
+  [[10.8, 10.8], [12.6, 10.8], [10.8, 12.6], [12.6, 12.6]],
 ];
 
 const FINISH_COORDS = [
-  [7.0, 8.15], // P1 Bottom triangle
-  [5.85, 7.0], // P2 Left triangle
-  [7.0, 5.85], // P3 Top triangle
-  [8.15, 7.0], // P4 Right triangle
+  [7.0, 8.15],
+  [5.85, 7.0],
+  [7.0, 5.85],
+  [8.15, 7.0],
 ];
 
 export default class LudoPartyHost {
@@ -55,103 +104,291 @@ export default class LudoPartyHost {
     this.width = canvas.width;
     this.height = canvas.height;
     this.engineApi = engineApi;
-    this.initialPlayers = initialPlayers || [];
 
     this.boardX = 32;
     this.boardY = 30;
     this.cell = 44; // 15 * 44 = 660px
 
+    this.animTime = 0;
     this.particles = [];
-    this.seatEmotes = new Map(); // seatIndex -> { emoji, timer }
-    this.slotToSeat = new Map();
+    this.slotEmotes = new Map(); // playerSlot -> { emoji, timer }
 
-    this.resetMatch();
-  }
+    // Pre-game setup state
+    this.screen = 'MAIN_MENU'; // MAIN_MENU | RULES | MATCH_SETUP | PLAYING | GAME_OVER
+    this.boardTheme = 'neon';
+    this.gameMode = 'classic'; // classic (4 tokens) | quick (2 tokens, 1 starts out)
+    this.fillBots = true;
 
-  resetMatch() {
-    this.slotToSeat.clear();
-    this.seats = [];
-
-    const sortedHumans = [...this.initialPlayers].sort((a, b) => a.slot - b.slot);
-
-    for (let seatIdx = 0; seatIdx < 4; seatIdx++) {
-      const theme = SEAT_THEMES[seatIdx];
-      const human = sortedHumans[seatIdx] || null;
-      if (human) {
-        this.slotToSeat.set(human.slot, seatIdx);
+    // Human roster (up to 4 seats)
+    this.humans = new Map(); // slot -> { slot, nickname, seatIdx, ready }
+    const sorted = [...(initialPlayers || [])].sort((a, b) => a.slot - b.slot);
+    sorted.forEach((p, idx) => {
+      if (idx < 4) {
+        this.humans.set(p.slot, {
+          slot: p.slot,
+          nickname: p.nickname,
+          seatIdx: idx,
+          ready: false,
+        });
       }
-      this.seats.push({
-        seatIdx,
-        humanSlot: human ? human.slot : null,
-        isBot: !human,
-        nickname: human ? human.nickname : `Bot ${theme.name}`,
-        color: theme.color,
-        dark: theme.dark,
-        startTrack: theme.startTrack,
-        score: 0,
-        consecutiveSixes: 0,
-        tokens: [-1, -1, -1, -1], // -1 = base, 0..50 = track, 51..55 = stretch, 56 = finish
-      });
-    }
+    });
 
+    // Gameplay state placeholders
+    this.seats = [];
+    this.slotToSeat = new Map();
+    this.tokenCount = 4;
     this.turnSeat = 0;
-    this.phase = 'TURN_WAIT_ROLL'; // TURN_WAIT_ROLL | DICE_ROLLING | TURN_PICK_TOKEN | TOKEN_MOVING | PAUSE_NEXT | GAME_OVER
+    this.phase = 'TURN_WAIT_ROLL';
     this.dice = 1;
     this.diceDisplay = 1;
     this.phaseTimer = 0;
     this.turnClock = 15;
     this.validMoves = [];
     this.movingAnim = null;
-    this.ticker = `${this.seats[0].nickname} memulai permainan!`;
+    this.ticker = '';
     this.winnerSeat = null;
 
     this.syncAllPhones();
   }
 
+  get theme() {
+    return BOARD_THEMES[this.boardTheme] || BOARD_THEMES.neon;
+  }
+
+  getLeaderSlot() {
+    if (this.engineApi?.getLeaderSlot) {
+      return this.engineApi.getLeaderSlot();
+    }
+    const first = Array.from(this.humans.values()).sort((a, b) => a.slot - b.slot)[0];
+    return first ? first.slot : 0;
+  }
+
+  isLeader(slot) {
+    return slot === this.getLeaderSlot();
+  }
+
+  findFreeSeatIdx() {
+    const taken = new Set(Array.from(this.humans.values()).map((h) => h.seatIdx));
+    for (let i = 0; i < 4; i++) {
+      if (!taken.has(i)) return i;
+    }
+    return null;
+  }
+
+  getHumanAtSeat(seatIdx) {
+    for (const h of this.humans.values()) {
+      if (h.seatIdx === seatIdx) return h;
+    }
+    return null;
+  }
+
+  canStartMatch() {
+    if (this.humans.size === 0) return false;
+    return this.fillBots || this.humans.size >= 2;
+  }
+
+  onLeaderChanged() {
+    this.syncAllPhones();
+  }
+
   onPlayerJoined(player) {
-    // Allow late joiner to take over a Bot seat
-    const botSeat = this.seats.find((s) => s.isBot);
-    if (!botSeat) return;
-    botSeat.isBot = false;
-    botSeat.humanSlot = player.slot;
-    botSeat.nickname = player.nickname;
-    this.slotToSeat.set(player.slot, botSeat.seatIdx);
-    this.ticker = `${player.nickname} menggantikan Bot di kursi P${botSeat.seatIdx + 1}!`;
+    if (this.humans.has(player.slot)) return;
+    const freeSeat = this.findFreeSeatIdx();
+    if (freeSeat === null) return;
+
+    this.humans.set(player.slot, {
+      slot: player.slot,
+      nickname: player.nickname,
+      seatIdx: freeSeat,
+      ready: false,
+    });
+
+    if (this.screen === 'PLAYING') {
+      const seat = this.seats[freeSeat];
+      if (seat && (seat.isBot || !seat.active)) {
+        seat.active = true;
+        seat.isBot = false;
+        seat.humanSlot = player.slot;
+        seat.nickname = player.nickname;
+        this.slotToSeat.set(player.slot, seat.seatIdx);
+        this.ticker = `${player.nickname} masuk ke kursi ${this.theme.seats[freeSeat].name}!`;
+      }
+    }
     this.syncAllPhones();
   }
 
   onPlayerLeft(playerSlot) {
-    const seatIdx = this.slotToSeat.get(playerSlot);
-    if (seatIdx === undefined) return;
-    this.slotToSeat.delete(playerSlot);
-    const seat = this.seats[seatIdx];
-    const theme = SEAT_THEMES[seatIdx];
-    seat.isBot = true;
-    seat.humanSlot = null;
-    seat.nickname = `Bot ${theme.name}`;
-    this.ticker = `Pemain keluar — diambil alih oleh ${seat.nickname}.`;
+    this.humans.delete(playerSlot);
+    if (this.screen === 'PLAYING') {
+      const seatIdx = this.slotToSeat.get(playerSlot);
+      if (seatIdx !== undefined) {
+        this.slotToSeat.delete(playerSlot);
+        const seat = this.seats[seatIdx];
+        const st = this.theme.seats[seatIdx];
+        seat.isBot = true;
+        seat.humanSlot = null;
+        seat.nickname = `Bot ${st.name}`;
+        this.ticker = `Pemain keluar — diambil alih oleh ${seat.nickname}.`;
+      }
+    }
     this.syncAllPhones();
   }
 
   onEmote(playerSlot, emoji) {
-    const seatIdx = this.slotToSeat.get(playerSlot);
-    if (seatIdx === undefined) return;
-    this.seatEmotes.set(seatIdx, { emoji, timer: 2.3 });
+    this.slotEmotes.set(playerSlot, { emoji, timer: 2.3 });
+  }
+
+  onPlayerAction(playerSlot, payload) {
+    if (!payload || !payload.kind) return;
+    const leader = this.isLeader(playerSlot);
+
+    switch (payload.kind) {
+      case 'MENU_SELECT': {
+        if (!leader) return;
+        if (payload.target === 'SETUP') {
+          this.screen = 'MATCH_SETUP';
+          for (const h of this.humans.values()) h.ready = false;
+          this.syncAllPhones();
+        } else if (payload.target === 'RULES') {
+          this.screen = 'RULES';
+          this.syncAllPhones();
+        } else if (payload.target === 'MAIN_MENU') {
+          this.screen = 'MAIN_MENU';
+          this.syncAllPhones();
+        }
+        break;
+      }
+
+      case 'SET_COLOR': {
+        if (this.screen !== 'MATCH_SETUP') return;
+        const targetSeat = Number(payload.seatIdx);
+        if (targetSeat < 0 || targetSeat > 3) return;
+        const human = this.humans.get(playerSlot);
+        if (!human) return;
+        const existing = this.getHumanAtSeat(targetSeat);
+        if (existing && existing.slot !== playerSlot) return;
+        human.seatIdx = targetSeat;
+        this.syncAllPhones();
+        break;
+      }
+
+      case 'SET_NAME': {
+        if (this.screen !== 'MATCH_SETUP') return;
+        const human = this.humans.get(playerSlot);
+        if (!human) return;
+        const clean = String(payload.nickname || '').trim().slice(0, 16);
+        if (!clean) return;
+        human.nickname = clean;
+        this.syncAllPhones();
+        break;
+      }
+
+      case 'TOGGLE_READY': {
+        if (this.screen !== 'MATCH_SETUP') return;
+        const human = this.humans.get(playerSlot);
+        if (!human) return;
+        human.ready = !human.ready;
+        this.syncAllPhones();
+        break;
+      }
+
+      case 'SET_THEME': {
+        if (!leader || this.screen !== 'MATCH_SETUP') return;
+        if (BOARD_THEMES[payload.theme]) {
+          this.boardTheme = payload.theme;
+          this.syncAllPhones();
+        }
+        break;
+      }
+
+      case 'SET_MODE': {
+        if (!leader || this.screen !== 'MATCH_SETUP') return;
+        if (payload.mode === 'classic' || payload.mode === 'quick') {
+          this.gameMode = payload.mode;
+          this.syncAllPhones();
+        }
+        break;
+      }
+
+      case 'TOGGLE_BOTS': {
+        if (!leader || this.screen !== 'MATCH_SETUP') return;
+        this.fillBots = !this.fillBots;
+        this.syncAllPhones();
+        break;
+      }
+
+      case 'START_MATCH': {
+        if (!leader || this.screen !== 'MATCH_SETUP') return;
+        if (!this.canStartMatch()) return;
+        this.startMatch();
+        break;
+      }
+    }
+  }
+
+  startMatch() {
+    this.slotToSeat.clear();
+    this.seats = [];
+    this.tokenCount = this.gameMode === 'quick' ? 2 : 4;
+
+    const themeSeats = this.theme.seats;
+    for (let seatIdx = 0; seatIdx < 4; seatIdx++) {
+      const st = themeSeats[seatIdx];
+      const human = this.getHumanAtSeat(seatIdx);
+      const active = Boolean(human) || this.fillBots;
+
+      if (human) {
+        this.slotToSeat.set(human.slot, seatIdx);
+      }
+
+      const initialTokens = this.gameMode === 'quick' ? [0, -1] : [-1, -1, -1, -1];
+      this.seats.push({
+        seatIdx,
+        active,
+        humanSlot: human ? human.slot : null,
+        isBot: !human && active,
+        nickname: human ? human.nickname : `Bot ${st.name}`,
+        color: st.color,
+        dark: st.dark,
+        startTrack: st.startTrack,
+        score: 0,
+        consecutiveSixes: 0,
+        tokens: initialTokens,
+      });
+    }
+
+    // Start on leader's chosen seat if present, otherwise first active seat
+    const leaderHuman = this.humans.get(this.getLeaderSlot());
+    const firstActive = this.seats.find((s) => s.active);
+    this.turnSeat = leaderHuman ? leaderHuman.seatIdx : firstActive ? firstActive.seatIdx : 0;
+
+    this.screen = 'PLAYING';
+    this.phase = 'TURN_WAIT_ROLL';
+    this.dice = 1;
+    this.diceDisplay = 1;
+    this.phaseTimer = 0;
+    this.turnClock = 15;
+    this.validMoves = [];
+    this.movingAnim = null;
+    this.winnerSeat = null;
+    this.ticker = `${this.seats[this.turnSeat].nickname} memulai permainan!`;
+
+    this.syncAllPhones();
   }
 
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
-    const seatIdx = this.slotToSeat.get(playerSlot);
-    if (seatIdx === undefined) return;
 
-    if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH) {
-      if (playerSlot === 0 || this.initialPlayers[0]?.slot === playerSlot) {
-        this.resetMatch();
+    if (this.screen === 'GAME_OVER' && actionCode === ACTION.REMATCH) {
+      if (this.isLeader(playerSlot)) {
+        this.startMatch();
       }
       return;
     }
 
-    if (seatIdx !== this.turnSeat) return;
+    if (this.screen !== 'PLAYING') return;
+    const seatIdx = this.slotToSeat.get(playerSlot);
+    if (seatIdx === undefined || seatIdx !== this.turnSeat) return;
 
     if (this.phase === 'TURN_WAIT_ROLL' && actionCode === ACTION.ACTION) {
       this.startDiceRoll();
@@ -176,24 +413,73 @@ export default class LudoPartyHost {
 
   syncAllPhones(vibrateMap = {}) {
     if (!this.engineApi?.sendToPlayer) return;
-    const activeSeat = this.seats[this.turnSeat];
+    const themeSeats = this.theme.seats;
 
+    if (this.screen === 'MAIN_MENU' || this.screen === 'RULES') {
+      for (const h of this.humans.values()) {
+        this.engineApi.sendToPlayer(h.slot, {
+          phase: this.screen,
+          myColor: themeSeats[h.seatIdx].color,
+          myNickname: h.nickname,
+        });
+      }
+      return;
+    }
+
+    if (this.screen === 'MATCH_SETUP') {
+      const colorsPayload = themeSeats.map((st, idx) => {
+        const owner = this.getHumanAtSeat(idx);
+        return {
+          seatIdx: idx,
+          name: st.name,
+          color: st.color,
+          ownerSlot: owner ? owner.slot : null,
+          ownerName: owner ? owner.nickname : null,
+        };
+      });
+      const canStart = this.canStartMatch();
+      const startWarning = canStart ? '' : 'Aktifkan AI Bot atau ajak minimal 2 pemain untuk mulai.';
+
+      for (const h of this.humans.values()) {
+        this.engineApi.sendToPlayer(h.slot, {
+          phase: 'MATCH_SETUP',
+          mySeatIdx: h.seatIdx,
+          myColor: themeSeats[h.seatIdx].color,
+          myNickname: h.nickname,
+          myReady: h.ready,
+          colors: colorsPayload,
+          boardTheme: this.boardTheme,
+          gameMode: this.gameMode,
+          fillBots: this.fillBots,
+          canStart,
+          startWarning,
+        });
+      }
+      return;
+    }
+
+    // PLAYING or GAME_OVER
+    const activeSeat = this.seats[this.turnSeat];
     for (const seat of this.seats) {
       if (seat.humanSlot === null) continue;
       const vib = vibrateMap[seat.humanSlot] || 0;
 
-      if (this.phase === 'GAME_OVER') {
+      if (this.screen === 'GAME_OVER') {
         const winner = this.seats[this.winnerSeat];
-        const sorted = [...this.seats].sort((a, b) => {
-          const finA = a.tokens.filter((t) => t === 56).length;
-          const finB = b.tokens.filter((t) => t === 56).length;
-          return finB - finA || b.score - a.score;
-        });
+        const sorted = this.seats
+          .filter((s) => s.active)
+          .sort((a, b) => {
+            const finA = a.tokens.filter((t) => t === 56).length;
+            const finB = b.tokens.filter((t) => t === 56).length;
+            return finB - finA || b.score - a.score;
+          });
         const rank = sorted.findIndex((s) => s.seatIdx === seat.seatIdx) + 1;
         this.engineApi.sendToPlayer(
           seat.humanSlot,
           {
             phase: 'GAME_OVER',
+            myColor: seat.color,
+            myNickname: seat.nickname,
             winnerSlot: winner.humanSlot,
             winnerName: winner.nickname,
             rankText: `Peringkat #${rank} • Skor ${seat.score}`,
@@ -209,6 +495,7 @@ export default class LudoPartyHost {
             seat.humanSlot,
             {
               phase: 'ROLL',
+              myColor: seat.color,
               hint: seat.consecutiveSixes > 0 ? 'Bonus lempar angka 6!' : 'Ketuk untuk melempar dadu',
             },
             vib
@@ -218,7 +505,9 @@ export default class LudoPartyHost {
             seat.humanSlot,
             {
               phase: 'PICK_TOKEN',
+              myColor: seat.color,
               dice: this.dice,
+              tokenCount: this.tokenCount,
               validMoves: this.validMoves,
             },
             vib
@@ -228,6 +517,7 @@ export default class LudoPartyHost {
             seat.humanSlot,
             {
               phase: 'WAIT',
+              myColor: seat.color,
               turnTitle: 'Giliran Kamu',
               message: this.phase === 'DICE_ROLLING' ? 'Mengocok dadu...' : 'Menggerakkan bidak...',
               dice: this.phase === 'DICE_ROLLING' ? null : this.dice,
@@ -240,7 +530,8 @@ export default class LudoPartyHost {
           seat.humanSlot,
           {
             phase: 'WAIT',
-            turnTitle: `Giliran P${activeSeat.seatIdx + 1}`,
+            myColor: seat.color,
+            turnTitle: `Giliran ${themeSeats[activeSeat.seatIdx].name}`,
             message: `${activeSeat.nickname} sedang bermain...`,
             dice: this.phase === 'TURN_PICK_TOKEN' || this.phase === 'TOKEN_MOVING' ? this.dice : null,
           },
@@ -259,7 +550,7 @@ export default class LudoPartyHost {
     const seat = this.seats[seatIdx];
     const moves = [];
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < seat.tokens.length; i++) {
       const step = seat.tokens[i];
       if (step === 56) continue;
 
@@ -302,7 +593,7 @@ export default class LudoPartyHost {
         const opponents = isSafe ? [] : this.findOpponentsAtTrack(seatIdx, targetTrack);
         const captures = opponents.length > 0;
         let label = `Maju +${dice}`;
-        if (captures) label = `⚔️ Tendang P${opponents[0].seatIdx + 1}!`;
+        if (captures) label = `⚔️ Tendang ${this.theme.seats[opponents[0].seatIdx].name}!`;
         else if (isSafe) label = '★ Zona Aman';
 
         moves.push({
@@ -334,8 +625,8 @@ export default class LudoPartyHost {
     if (trackIdx < 0 || SAFE_TRACK_INDICES.has(trackIdx)) return [];
     const hits = [];
     for (const other of this.seats) {
-      if (other.seatIdx === mySeatIdx) continue;
-      for (let t = 0; t < 4; t++) {
+      if (!other.active || other.seatIdx === mySeatIdx) continue;
+      for (let t = 0; t < other.tokens.length; t++) {
         if (this.getTrackIndex(other.seatIdx, other.tokens[t]) === trackIdx) {
           hits.push({ seatIdx: other.seatIdx, tokenIndex: t });
         }
@@ -458,7 +749,7 @@ export default class LudoPartyHost {
             vibrateMap[victim.humanSlot] = 220;
           }
         }
-        this.ticker = `⚔️ ${seat.nickname} menendang bidak lawan! (+50 & Bonus Lempar)`;
+        this.ticker = `⚔️ ${seat.nickname} menendang bidak lawan! (+50 & Bonus)`;
       }
     }
 
@@ -470,17 +761,16 @@ export default class LudoPartyHost {
       this.ticker = `🏁 Bidak #${anim.tokenIndex + 1} milik ${seat.nickname} masuk FINISH! (+100)`;
     }
 
-    // Check Win Condition (all 4 tokens at 56)
     const finishedCount = seat.tokens.filter((t) => t === 56).length;
-    if (finishedCount === 4) {
+    if (finishedCount === this.tokenCount) {
       this.winnerSeat = seat.seatIdx;
+      this.screen = 'GAME_OVER';
       this.phase = 'GAME_OVER';
       this.ticker = `🏆 ${seat.nickname} MENANG!`;
       this.syncAllPhones(vibrateMap);
       return;
     }
 
-    // Bonus roll on 6 or capture
     if (this.dice === 6 || didCapture) {
       seat.consecutiveSixes = this.dice === 6 ? seat.consecutiveSixes + 1 : 0;
       this.phase = 'TURN_WAIT_ROLL';
@@ -497,7 +787,13 @@ export default class LudoPartyHost {
   }
 
   advanceTurn(vibrateMap = {}) {
-    this.turnSeat = (this.turnSeat + 1) % 4;
+    for (let offset = 1; offset <= 4; offset++) {
+      const next = (this.turnSeat + offset) % 4;
+      if (this.seats[next]?.active) {
+        this.turnSeat = next;
+        break;
+      }
+    }
     this.phase = 'TURN_WAIT_ROLL';
     this.turnClock = 15;
     this.ticker = `Giliran ${this.seats[this.turnSeat].nickname}!`;
@@ -521,7 +817,8 @@ export default class LudoPartyHost {
   }
 
   update(dt) {
-    // Particles
+    this.animTime += dt;
+
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.x += p.vx * dt;
@@ -530,13 +827,15 @@ export default class LudoPartyHost {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // Emote bubbles
-    for (const [seatIdx, em] of this.seatEmotes.entries()) {
+    for (const [slot, em] of this.slotEmotes.entries()) {
       em.timer -= dt;
-      if (em.timer <= 0) this.seatEmotes.delete(seatIdx);
+      if (em.timer <= 0) this.slotEmotes.delete(slot);
     }
 
+    if (this.screen !== 'PLAYING') return;
+
     const activeSeat = this.seats[this.turnSeat];
+    if (!activeSeat || !activeSeat.active) return;
 
     if (this.phase === 'TURN_WAIT_ROLL') {
       if (activeSeat.isBot) {
@@ -581,10 +880,10 @@ export default class LudoPartyHost {
     }
   }
 
-  getCellCenter(col, row) {
+  getCellCenter(col, row, bx = this.boardX, by = this.boardY, c = this.cell) {
     return {
-      x: this.boardX + (col + 0.5) * this.cell,
-      y: this.boardY + (row + 0.5) * this.cell,
+      x: bx + (col + 0.5) * c,
+      y: by + (row + 0.5) * c,
     };
   }
 
@@ -595,72 +894,85 @@ export default class LudoPartyHost {
     return FINISH_COORDS[seatIdx];
   }
 
-  renderBoard() {
-    const { ctx, boardX: bx, boardY: by, cell: c } = this;
-    const size = c * 15;
+  renderBackdrop() {
+    const { ctx, width, height } = this;
+    const stops = this.theme.bgStops;
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, stops[0]);
+    grad.addColorStop(0.5, stops[1]);
+    grad.addColorStop(1, stops[2]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
 
-    // Outer frame
-    ctx.fillStyle = '#0f172a';
+  renderBoardAt(bx, by, c, themeObj) {
+    const { ctx } = this;
+    const size = c * 15;
+    const tSeats = themeObj.seats;
+
+    ctx.fillStyle = themeObj.frameBg;
     ctx.beginPath();
-    ctx.roundRect(bx - 6, by - 6, size + 12, size + 12, 18);
+    ctx.roundRect(bx - 6, by - 6, size + 12, size + 12, 16);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.strokeStyle = themeObj.frameBorder;
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Draw 52 main track tiles
+    // 52 main track tiles
     for (let i = 0; i < 52; i++) {
       const [col, row] = MAIN_TRACK[i];
       const x = bx + col * c;
       const y = by + row * c;
 
-      let fill = '#1e293b';
-      if (i === 0) fill = SEAT_THEMES[0].color;
-      else if (i === 13) fill = SEAT_THEMES[1].color;
-      else if (i === 26) fill = SEAT_THEMES[2].color;
-      else if (i === 39) fill = SEAT_THEMES[3].color;
+      let fill = themeObj.tileBg;
+      if (i === 0) fill = tSeats[0].color;
+      else if (i === 13) fill = tSeats[1].color;
+      else if (i === 26) fill = tSeats[2].color;
+      else if (i === 39) fill = tSeats[3].color;
 
       ctx.fillStyle = fill;
       ctx.fillRect(x, y, c, c);
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = themeObj.tileStroke;
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, c, c);
 
-      if (STAR_TRACK_INDICES.has(i)) {
-        ctx.fillStyle = '#fde047';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('★', x + c / 2, y + c / 2 + 1);
-      } else if (i === 0 || i === 13 || i === 26 || i === 39) {
-        ctx.fillStyle = '#090d16';
-        ctx.font = 'bold 16px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('★', x + c / 2, y + c / 2 + 1);
+      if (c >= 20) {
+        if (STAR_TRACK_INDICES.has(i)) {
+          ctx.fillStyle = themeObj.starColor;
+          ctx.font = `bold ${Math.round(c * 0.45)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('★', x + c / 2, y + c / 2 + 1);
+        } else if (i === 0 || i === 13 || i === 26 || i === 39) {
+          ctx.fillStyle = '#090d16';
+          ctx.font = `bold ${Math.round(c * 0.36)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('★', x + c / 2, y + c / 2 + 1);
+        }
       }
     }
 
-    // Draw 4 Home Stretches
+    // 4 Home stretches
     for (let s = 0; s < 4; s++) {
       for (const [col, row] of HOME_STRETCHES[s]) {
         const x = bx + col * c;
         const y = by + row * c;
-        ctx.fillStyle = SEAT_THEMES[s].color;
-        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = tSeats[s].color;
+        ctx.globalAlpha = 0.78;
         ctx.fillRect(x, y, c, c);
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#0f172a';
+        ctx.strokeStyle = themeObj.tileStroke;
         ctx.strokeRect(x, y, c, c);
       }
     }
 
-    // Draw 4 Corner Bases (6x6)
+    // 4 Corner Bases (6x6)
     const baseBoxes = [
-      { col: 0, row: 9, theme: SEAT_THEMES[0] }, // P1
-      { col: 0, row: 0, theme: SEAT_THEMES[1] }, // P2
-      { col: 9, row: 0, theme: SEAT_THEMES[2] }, // P3
-      { col: 9, row: 9, theme: SEAT_THEMES[3] }, // P4
+      { col: 0, row: 9, st: tSeats[0] },
+      { col: 0, row: 0, st: tSeats[1] },
+      { col: 9, row: 0, st: tSeats[2] },
+      { col: 9, row: 9, st: tSeats[3] },
     ];
 
     baseBoxes.forEach((b, seatIdx) => {
@@ -668,27 +980,25 @@ export default class LudoPartyHost {
       const y = by + b.row * c;
       const w = 6 * c;
 
-      ctx.fillStyle = b.theme.dark;
+      ctx.fillStyle = b.st.dark;
       ctx.fillRect(x, y, w, w);
-      ctx.strokeStyle = b.theme.color;
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = b.st.color;
+      ctx.lineWidth = Math.max(2, c * 0.09);
       ctx.strokeRect(x + 2, y + 2, w - 4, w - 4);
 
-      // Inner white-tinted yard
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillStyle = themeObj.yardBg;
       ctx.beginPath();
-      ctx.roundRect(x + c * 0.85, y + c * 0.85, w - c * 1.7, w - c * 1.7, 16);
+      ctx.roundRect(x + c * 0.85, y + c * 0.85, w - c * 1.7, w - c * 1.7, Math.max(8, c * 0.36));
       ctx.fill();
 
-      // 4 token circles in base
       for (const [sc, sr] of BASE_TOKEN_SLOTS[seatIdx]) {
-        const center = this.getCellCenter(sc, sr);
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        const center = this.getCellCenter(sc, sr, bx, by, c);
+        ctx.fillStyle = themeObj.slotBg;
         ctx.beginPath();
-        ctx.arc(center.x, center.y, c * 0.42, 0, Math.PI * 2);
+        ctx.arc(center.x, center.y, c * 0.4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = b.theme.color;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = b.st.color;
+        ctx.lineWidth = Math.max(1.5, c * 0.05);
         ctx.stroke();
       }
     });
@@ -702,10 +1012,10 @@ export default class LudoPartyHost {
     const bottom = by + 9 * c;
 
     const tris = [
-      { pts: [[left, bottom], [right, bottom], [cx, cy]], color: SEAT_THEMES[0].color }, // P1 Bottom
-      { pts: [[left, top], [left, bottom], [cx, cy]], color: SEAT_THEMES[1].color },    // P2 Left
-      { pts: [[left, top], [right, top], [cx, cy]], color: SEAT_THEMES[2].color },      // P3 Top
-      { pts: [[right, top], [right, bottom], [cx, cy]], color: SEAT_THEMES[3].color },  // P4 Right
+      { pts: [[left, bottom], [right, bottom], [cx, cy]], color: tSeats[0].color },
+      { pts: [[left, top], [left, bottom], [cx, cy]], color: tSeats[1].color },
+      { pts: [[left, top], [right, top], [cx, cy]], color: tSeats[2].color },
+      { pts: [[right, top], [right, bottom], [cx, cy]], color: tSeats[3].color },
     ];
 
     for (const t of tris) {
@@ -716,29 +1026,351 @@ export default class LudoPartyHost {
       ctx.lineTo(t.pts[2][0], t.pts[2][1]);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
+      ctx.strokeStyle = themeObj.frameBg;
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // Center Trophy Emblem
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.max(10, c * 0.4), 0, Math.PI * 2);
     ctx.fill();
-    ctx.font = '18px sans-serif';
+    if (c >= 20) {
+      ctx.font = `${Math.round(c * 0.42)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🏆', cx, cy + 1);
+    }
+  }
+
+  renderMainMenu() {
+    const { ctx, width, height } = this;
+    this.renderBackdrop();
+
+    // Floating decorative dice / tokens
+    const floatColors = this.theme.seats.map((s) => s.color);
+    for (let i = 0; i < 8; i++) {
+      const fx = 110 + i * 150;
+      const fy = 120 + Math.sin(this.animTime * 1.5 + i * 1.1) * 28 + (i % 2) * 440;
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = floatColors[i % 4];
+      ctx.beginPath();
+      ctx.arc(fx, fy, 34 + (i % 3) * 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Center Title Banner
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🏆', cx, cy + 1);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.roundRect(width / 2 - 120, 74, 240, 32, 16);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 13px sans-serif';
+    ctx.fillText('COUCH PARTY EDITION', width / 2, 91);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 68px sans-serif';
+    ctx.fillText('🎲 LUDO PARTY', width / 2, 168);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 18px sans-serif';
+    ctx.fillText('Pilih menu langsung dari HP Player 1', width / 2, 218);
+
+    // 3 Console Menu Cards
+    const menuItems = [
+      { title: '▶  MAIN SEKARANG', sub: 'Atur warna Ludo, nama pemain, tema papan & mode', primary: true },
+      { title: '📜  ATURAN & CARA MAIN', sub: 'Panduan singkat lempar dadu, zona aman & tendang lawan', primary: false },
+      { title: '🏠  KEMBALI KE STORE GAME', sub: 'Pilih cartridge game lain di lobby utama', primary: false },
+    ];
+
+    menuItems.forEach((item, idx) => {
+      const y = 276 + idx * 96;
+      const w = 560;
+      const h = 78;
+      const x = width / 2 - w / 2;
+
+      ctx.fillStyle = item.primary ? 'rgba(251, 191, 36, 0.18)' : 'rgba(15, 23, 42, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 20);
+      ctx.fill();
+
+      ctx.strokeStyle = item.primary ? '#fbbf24' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = item.primary ? 3 : 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = item.primary ? '#fde047' : '#ffffff';
+      ctx.font = '900 22px sans-serif';
+      ctx.fillText(item.title, x + 28, y + 30);
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '500 14px sans-serif';
+      ctx.fillText(item.sub, x + 28, y + 56);
+    });
+
+    // Bottom Connected Players Strip + Emotes
+    const humanList = Array.from(this.humans.values()).sort((a, b) => a.slot - b.slot);
+    const pillW = 240;
+    const gap = 18;
+    const totalW = humanList.length * pillW + Math.max(0, humanList.length - 1) * gap;
+    let startX = width / 2 - totalW / 2;
+
+    for (const h of humanList) {
+      const st = this.theme.seats[h.seatIdx];
+      const py = height - 92;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(startX, py, pillW, 56, 16);
+      ctx.fill();
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = st.color;
+      ctx.beginPath();
+      ctx.arc(startX + 28, py + 28, 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 16px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(h.nickname, startX + 52, py + 28);
+
+      const em = this.slotEmotes.get(h.slot);
+      if (em) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.roundRect(startX + pillW - 50, py - 20, 42, 32, 16);
+        ctx.fill();
+        ctx.font = '20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(em.emoji, startX + pillW - 29, py - 3);
+      }
+
+      startX += pillW + gap;
+    }
+  }
+
+  renderRulesScreen() {
+    const { ctx, width, height } = this;
+    this.renderBackdrop();
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(140, 70, width - 280, height - 140, 28);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 36px sans-serif';
+    ctx.fillText('📜 ATURAN & CARA MAIN LUDO PARTY', width / 2, 134);
+
+    const rules = [
+      ['🎲 Keluar dari Base', 'Lempar dadu angka 6 untuk mengeluarkan bidak ke petak start warna kamu.'],
+      ['⚡ Bonus Lempar Lagi', 'Dapat angka 6 (maks. 3x beruntun) atau menendang bidak lawan memberi bonus lempar!'],
+      ['★ 8 Zona Aman', 'Petak start warna dan petak bertanda bintang ★ aman — bidak di sana tidak bisa ditendang.'],
+      ['⚔️ Tendang Lawan (+50)', 'Mendarat di petak lawan di luar zona aman mengirim bidak lawan balik ke base + HP lawan bergetar!'],
+      ['🏆 Menang (+100/Bidak)', 'Masukkan seluruh bidak (4 di Classic / 2 di Quick Party) dengan angka pas ke tengah arena!'],
+    ];
+
+    rules.forEach(([title, desc], idx) => {
+      const y = 200 + idx * 80;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath();
+      ctx.roundRect(190, y, width - 380, 66, 16);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '800 18px sans-serif';
+      ctx.fillText(title, 216, y + 23);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '500 15px sans-serif';
+      ctx.fillText(desc, 216, y + 47);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '700 16px sans-serif';
+    ctx.fillText('Tekan "◀ KEMBALI KE MAIN MENU" di HP Player 1', width / 2, height - 102);
+  }
+
+  renderMatchSetup() {
+    const { ctx, width } = this;
+    this.renderBackdrop();
+
+    // Header
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 34px sans-serif';
+    ctx.fillText('🎨 PERSIAPAN MATCH — LUDO PARTY', 48, 32);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 15px sans-serif';
+    ctx.fillText('Semua pemain: pilih warna & atur nama di HP  •  Player 1: pilih tema papan, mode & mulai!', 48, 76);
+
+    // Left Zone: 4 Color Seat Cards (2x2 grid)
+    const cardW = 340;
+    const cardH = 220;
+    const startX = 48;
+    const startY = 126;
+
+    this.theme.seats.forEach((st, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = startX + col * (cardW + 24);
+      const y = startY + row * (cardH + 24);
+      const human = this.getHumanAtSeat(idx);
+
+      ctx.fillStyle = human ? 'rgba(15, 23, 42, 0.9)' : 'rgba(15, 23, 42, 0.55)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, cardW, cardH, 22);
+      ctx.fill();
+
+      ctx.strokeStyle = human ? st.color : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = human ? 3.5 : 2;
+      ctx.stroke();
+
+      // Color bar header
+      ctx.fillStyle = st.color;
+      ctx.beginPath();
+      ctx.roundRect(x + 18, y + 18, 56, 56, 16);
+      ctx.fill();
+
+      ctx.fillStyle = '#090d16';
+      ctx.font = '900 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`P${idx + 1}`, x + 46, y + 46);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = st.color;
+      ctx.font = '800 13px sans-serif';
+      ctx.fillText(`WARNA ${st.name.toUpperCase()}`, x + 90, y + 32);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 24px sans-serif';
+      const displayName = human
+        ? human.nickname
+        : this.fillBots
+        ? `🤖 Bot ${st.name}`
+        : 'Kursi Kosong';
+      ctx.fillText(displayName.slice(0, 14), x + 90, y + 60);
+
+      // Status pill
+      const pillY = y + 122;
+      if (human) {
+        const isReady = human.ready;
+        ctx.fillStyle = isReady ? '#34d399' : 'rgba(255,255,255,0.12)';
+        ctx.beginPath();
+        ctx.roundRect(x + 18, pillY, cardW - 36, 40, 12);
+        ctx.fill();
+
+        ctx.fillStyle = isReady ? '#090d16' : '#e2e8f0';
+        ctx.font = '900 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(isReady ? '✓ SIAP BERMAIN' : 'Sedang mengatur di HP...', x + cardW / 2, pillY + 21);
+
+        if (this.isLeader(human.slot)) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '800 12px sans-serif';
+          ctx.fillText('★ PLAYER 1 (PENGATUR MATCH)', x + cardW / 2, y + 186);
+        }
+
+        const em = this.slotEmotes.get(human.slot);
+        if (em) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.roundRect(x + cardW - 60, y - 16, 48, 36, 18);
+          ctx.fill();
+          ctx.font = '22px sans-serif';
+          ctx.fillText(em.emoji, x + cardW - 36, y + 3);
+        }
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.beginPath();
+        ctx.roundRect(x + 18, pillY, cardW - 36, 40, 12);
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          this.fillBots ? 'Diisi otomatis oleh Smart AI Bot' : 'Tidak ikut (AI Bot OFF)',
+          x + cardW / 2,
+          pillY + 21
+        );
+      }
+    });
+
+    // Right Zone: Live Board Theme Preview + Match Settings Summary
+    const rightX = 788;
+    const rightW = width - rightX - 48;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(rightX, 126, rightW, 540, 26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '900 14px sans-serif';
+    ctx.fillText('LIVE PREVIEW PAPAN', rightX + rightW / 2, 146);
+
+    // Render scaled 15x15 mini board (15 * 20 = 300px)
+    const miniCell = 20;
+    const miniX = rightX + (rightW - miniCell * 15) / 2;
+    const miniY = 178;
+    this.renderBoardAt(miniX, miniY, miniCell, this.theme);
+
+    // Settings summary badges below preview
+    const infoY = 502;
+    const items = [
+      ['Tema Papan', this.theme.label],
+      ['Mode', this.gameMode === 'quick' ? '⚡ Quick Party (2 Bidak)' : '🎲 Classic (4 Bidak)'],
+      ['Pengisi Kursi', this.fillBots ? '🤖 Auto AI Bot (4 Pemain)' : '👥 Manusia Saja'],
+    ];
+
+    items.forEach(([k, v], i) => {
+      const ry = infoY + i * 44;
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.beginPath();
+      ctx.roundRect(rightX + 24, ry, rightW - 48, 36, 10);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 13px sans-serif';
+      ctx.fillText(k, rightX + 38, ry + 18);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 14px sans-serif';
+      ctx.fillText(v, rightX + rightW - 38, ry + 18);
+    });
   }
 
   renderTokens() {
     const { ctx, cell: c } = this;
-    // Group tokens by visual grid key so overlapping tokens offset neatly
     const groups = new Map();
 
     for (const seat of this.seats) {
-      for (let t = 0; t < 4; t++) {
+      if (!seat.active) continue;
+      for (let t = 0; t < seat.tokens.length; t++) {
         const step = seat.tokens[t];
         const [gx, gy] = this.getTokenGridPos(seat.seatIdx, t, step);
         const key = step === -1 ? `base-${seat.seatIdx}-${t}` : `${gx.toFixed(1)},${gy.toFixed(1)}`;
@@ -768,7 +1400,6 @@ export default class LudoPartyHost {
           item.seat.seatIdx === this.turnSeat &&
           this.validMoves.some((m) => m.tokenIndex === item.tokenIndex);
 
-        // Highlight ring for selectable tokens
         if (isMovable) {
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 3;
@@ -777,7 +1408,6 @@ export default class LudoPartyHost {
           ctx.stroke();
         }
 
-        // Token shadow + body
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.beginPath();
         ctx.arc(px, py + 3, radius, 0, Math.PI * 2);
@@ -792,7 +1422,6 @@ export default class LudoPartyHost {
         ctx.lineWidth = 2.5;
         ctx.stroke();
 
-        // Token number
         ctx.fillStyle = '#090d16';
         ctx.font = `900 ${count > 1 ? 11 : 14}px sans-serif`;
         ctx.textAlign = 'center';
@@ -834,21 +1463,24 @@ export default class LudoPartyHost {
     const hudX = 720;
     const hudW = 528;
 
-    // Header
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '900 26px sans-serif';
+    ctx.font = '900 24px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('🎲 LUDO PARTY (4P)', hudX, 34);
+    ctx.fillText(
+      `🎲 LUDO PARTY  •  ${this.gameMode === 'quick' ? 'QUICK' : 'CLASSIC'}`,
+      hudX,
+      34
+    );
 
-    // 4 Player Cards
     const cardH = 82;
     for (let i = 0; i < 4; i++) {
       const seat = this.seats[i];
       const y = 84 + i * (cardH + 12);
-      const isTurn = i === this.turnSeat && this.phase !== 'GAME_OVER';
+      const isTurn = seat.active && i === this.turnSeat && this.screen !== 'GAME_OVER';
       const finCount = seat.tokens.filter((t) => t === 56).length;
 
+      ctx.globalAlpha = seat.active ? 1 : 0.4;
       ctx.fillStyle = isTurn ? 'rgba(30, 41, 59, 0.95)' : 'rgba(15, 23, 42, 0.85)';
       ctx.beginPath();
       ctx.roundRect(hudX, y, hudW, cardH, 16);
@@ -858,7 +1490,6 @@ export default class LudoPartyHost {
       ctx.lineWidth = isTurn ? 3 : 1.5;
       ctx.stroke();
 
-      // Avatar circle
       ctx.fillStyle = seat.color;
       ctx.beginPath();
       ctx.roundRect(hudX + 14, y + 15, 52, 52, 12);
@@ -869,16 +1500,17 @@ export default class LudoPartyHost {
       ctx.textBaseline = 'middle';
       ctx.fillText(`P${i + 1}`, hudX + 40, y + 41);
 
-      // Name & Tag
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 18px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(seat.nickname, hudX + 82, y + 29);
+      ctx.fillText(seat.active ? seat.nickname : 'Tidak Aktif', hudX + 82, y + 29);
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 13px sans-serif';
       ctx.fillText(
-        `Finish: ${finCount}/4  •  Skor: ${seat.score}${seat.isBot ? '  •  AI BOT' : ''}`,
+        seat.active
+          ? `Finish: ${finCount}/${this.tokenCount}  •  Skor: ${seat.score}${seat.isBot ? '  •  AI BOT' : ''}`
+          : 'Kursi kosong (Bot OFF)',
         hudX + 82,
         y + 54
       );
@@ -894,17 +1526,19 @@ export default class LudoPartyHost {
         ctx.fillText('GILIRAN', hudX + hudW - 60, y + 41);
       }
 
-      // Emote Bubble
-      const emote = this.seatEmotes.get(i);
-      if (emote) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.roundRect(hudX + hudW - 58, y - 14, 46, 34, 17);
-        ctx.fill();
-        ctx.font = '20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(emote.emoji, hudX + hudW - 35, y + 4);
+      if (seat.humanSlot !== null) {
+        const emote = this.slotEmotes.get(seat.humanSlot);
+        if (emote) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.roundRect(hudX + hudW - 58, y - 14, 46, 34, 17);
+          ctx.fill();
+          ctx.font = '20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(emote.emoji, hudX + hudW - 35, y + 4);
+        }
       }
+      ctx.globalAlpha = 1;
     }
 
     // Dice & Activity Box
@@ -920,7 +1554,13 @@ export default class LudoPartyHost {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    this.renderDice(hudX + 24, boxY + 26, 92, this.phase === 'DICE_ROLLING' ? this.diceDisplay : this.dice, activeSeat.color);
+    this.renderDice(
+      hudX + 24,
+      boxY + 26,
+      92,
+      this.phase === 'DICE_ROLLING' ? this.diceDisplay : this.dice,
+      activeSeat.color
+    );
 
     ctx.fillStyle = activeSeat.color;
     ctx.font = '900 15px sans-serif';
@@ -935,7 +1575,6 @@ export default class LudoPartyHost {
       ctx.fillText(this.ticker.slice(42, 84), hudX + 138, boxY + 80);
     }
 
-    // Turn countdown bar
     if (this.phase === 'TURN_WAIT_ROLL' || this.phase === 'TURN_PICK_TOKEN') {
       const pct = Math.max(0, Math.min(1, this.turnClock / 15));
       ctx.fillStyle = '#1e293b';
@@ -958,16 +1597,16 @@ export default class LudoPartyHost {
   }
 
   renderVictoryOverlay() {
-    if (this.phase !== 'GAME_OVER') return;
+    if (this.screen !== 'GAME_OVER') return;
     const { ctx, width, height } = this;
     const winner = this.seats[this.winnerSeat];
 
-    ctx.fillStyle = 'rgba(7, 11, 20, 0.82)';
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.84)';
     ctx.fillRect(0, 0, width, height);
 
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.roundRect(width / 2 - 280, height / 2 - 170, 560, 340, 28);
+    ctx.roundRect(width / 2 - 290, height / 2 - 175, 580, 350, 28);
     ctx.fill();
     ctx.strokeStyle = winner.color;
     ctx.lineWidth = 4;
@@ -976,36 +1615,40 @@ export default class LudoPartyHost {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '48px sans-serif';
-    ctx.fillText('🏆', width / 2, height / 2 - 96);
+    ctx.fillText('🏆', width / 2, height / 2 - 102);
 
     ctx.fillStyle = winner.color;
     ctx.font = '900 32px sans-serif';
-    ctx.fillText(`${winner.nickname} MENANG!`, width / 2, height / 2 - 32);
+    ctx.fillText(`${winner.nickname} MENANG!`, width / 2, height / 2 - 36);
 
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '600 16px sans-serif';
-    ctx.fillText(`4/4 Bidak Finish • Skor Akhir: ${winner.score}`, width / 2, height / 2 + 16);
+    ctx.fillText(`${this.tokenCount}/${this.tokenCount} Bidak Finish • Skor Akhir: ${winner.score}`, width / 2, height / 2 + 12);
 
     ctx.fillStyle = '#fbbf24';
     ctx.font = '700 15px sans-serif';
-    ctx.fillText('Player 1 dapat menekan MAIN LAGI atau KEMBALI KE STORE di HP', width / 2, height / 2 + 92);
+    ctx.fillText('Player 1 dapat memilih Rematch, Ubah Setup, atau Main Menu di HP', width / 2, height / 2 + 94);
   }
 
   render() {
-    const { ctx, width, height } = this;
+    if (this.screen === 'MAIN_MENU') {
+      this.renderMainMenu();
+      return;
+    }
+    if (this.screen === 'RULES') {
+      this.renderRulesScreen();
+      return;
+    }
+    if (this.screen === 'MATCH_SETUP') {
+      this.renderMatchSetup();
+      return;
+    }
 
-    // Couch-party indigo/purple canvas backdrop
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    grad.addColorStop(0, '#1e1b4b');
-    grad.addColorStop(0.5, '#0f172a');
-    grad.addColorStop(1, '#3b0764');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-
-    this.renderBoard();
+    this.renderBackdrop();
+    this.renderBoardAt(this.boardX, this.boardY, this.cell, this.theme);
     this.renderTokens();
 
-    // Particles
+    const { ctx } = this;
     for (const pt of this.particles) {
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;

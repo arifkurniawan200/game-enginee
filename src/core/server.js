@@ -135,6 +135,9 @@ async function bootstrap() {
         case MSG.HOST_TO_PLAYER:
           roomManager.relayHostToPlayer(ws, msg);
           break;
+        case MSG.PLAYER_TO_HOST:
+          roomManager.relayPlayerToHost(ws, msg);
+          break;
       }
     });
 

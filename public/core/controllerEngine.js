@@ -50,6 +50,7 @@ let myPlayer = null;
 let currentGame = null;
 let availableGames = [];
 let ludoState = { phase: 'WAIT', message: 'Memuat permainan...' };
+let draftNickname = '';
 const cooldownUntil = new Map();
 let lastEmoteAt = 0;
 
@@ -64,6 +65,10 @@ function sendJson(payload) {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
+}
+
+function sendPlayerAction(payload) {
+  sendJson({ type: MSG.PLAYER_TO_HOST, payload });
 }
 
 function sendBinaryInput(actionNameOrCode, pressed) {
@@ -102,6 +107,18 @@ function renderEmoteButtons(container, compact = false) {
 
 renderEmoteButtons(waitingEmoteBar, false);
 renderEmoteButtons(ctrlEmoteBar, true);
+
+function updatePlayerHeaderUI() {
+  if (!myPlayer) return;
+  waitingPlayerCard.style.borderColor = myPlayer.color;
+  waitingSlotLabel.textContent = `P${myPlayer.slot + 1}`;
+  playerAvatar.style.background = myPlayer.color;
+  playerAvatar.textContent = (myPlayer.nickname || 'P').charAt(0).toUpperCase();
+  playerNameBadge.textContent = myPlayer.nickname;
+
+  ctrlColorDot.style.background = myPlayer.color;
+  ctrlPlayerName.textContent = myPlayer.nickname;
+}
 
 function updateWaitingStoreUI() {
   const isLeader = Boolean(myPlayer?.isLeader);
@@ -202,10 +219,331 @@ function bindTriggerButton(btn, actionCfg) {
 }
 
 function renderLudoPad() {
-  dynamicPad.innerHTML = '';
   const state = ludoState || {};
-  const playerColor = myPlayer?.color || '#22d3ee';
+  const isLeader = Boolean(myPlayer?.isLeader);
 
+  // Sync top header dot with chosen Ludo color
+  if (state.myColor && myPlayer) {
+    myPlayer.color = state.myColor;
+    ctrlColorDot.style.background = state.myColor;
+  }
+  if (state.myNickname && myPlayer && state.myNickname !== myPlayer.nickname) {
+    myPlayer.nickname = state.myNickname;
+    updatePlayerHeaderUI();
+  }
+
+  // Preserve nickname input focus/selection during MATCH_SETUP re-renders
+  const activeEl = document.activeElement;
+  const wasEditingName = activeEl && activeEl.id === 'setup-name-input';
+  const selStart = wasEditingName ? activeEl.selectionStart : null;
+  const selEnd = wasEditingName ? activeEl.selectionEnd : null;
+
+  dynamicPad.innerHTML = '';
+  const playerColor = state.myColor || myPlayer?.color || '#22d3ee';
+
+  // 1. LUDO MAIN MENU
+  if (state.phase === 'MAIN_MENU') {
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/75 border border-white/15 rounded-3xl p-5 space-y-3.5 text-center shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">🎲</div>
+      <div>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 uppercase">Ludo Main Menu</span>
+        <h2 class="text-2xl font-black text-white mt-1.5">LUDO PARTY</h2>
+      </div>
+    `;
+
+    if (isLeader) {
+      const btnPlay = document.createElement('button');
+      btnPlay.type = 'button';
+      btnPlay.className =
+        'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 transition';
+      btnPlay.textContent = '▶ MAIN SEKARANG (ATUR MATCH)';
+      btnPlay.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(15);
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'SETUP' });
+      });
+
+      const btnRules = document.createElement('button');
+      btnRules.type = 'button';
+      btnRules.className =
+        'w-full py-3 rounded-2xl font-bold text-sm bg-white/10 border border-white/20 text-white active:scale-95 transition';
+      btnRules.textContent = '📜 ATURAN & CARA MAIN';
+      btnRules.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'RULES' });
+      });
+
+      const btnStore = document.createElement('button');
+      btnStore.type = 'button';
+      btnStore.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-rose-500/20 border border-rose-400/40 text-rose-200 active:scale-95 transition';
+      btnStore.textContent = '🏠 KEMBALI KE STORE GAME';
+      btnStore.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+
+      card.append(btnPlay, btnRules, btnStore);
+    } else {
+      const waitNote = document.createElement('p');
+      waitNote.className = 'text-xs text-indigo-200 bg-white/5 border border-white/10 rounded-2xl p-3.5';
+      waitNote.innerHTML = 'Menunggu <strong>Player 1</strong> memilih menu di layar TV...<br/>Kirim emote di kanan atas kapan saja!';
+      card.appendChild(waitNote);
+    }
+
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // 2. RULES OVERLAY
+  if (state.phase === 'RULES') {
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/80 border border-white/15 rounded-3xl p-5 space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <h2 class="text-lg font-black text-amber-300 text-center">📜 Cara Main Ludo Party</h2>
+      <ul class="text-xs text-slate-200 space-y-2 list-disc pl-4">
+        <li>Lempar angka <strong>6</strong> untuk mengeluarkan bidak dari Base.</li>
+        <li>Dapat <strong>6</strong> atau <strong>tendang lawan (+50)</strong> = Bonus lempar lagi!</li>
+        <li>Petak bertanda <strong>★</strong> adalah <strong>Zona Aman</strong> (tidak bisa ditendang).</li>
+        <li>Masukkan seluruh bidak ke tengah (<strong>+100</strong>) untuk menjadi Juara!</li>
+      </ul>
+    `;
+    if (isLeader) {
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className =
+        'w-full py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5';
+      backBtn.textContent = '◀ KEMBALI KE MAIN MENU';
+      backBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(12);
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+      card.appendChild(backBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // 3. MATCH SETUP LOUNGE
+  if (state.phase === 'MATCH_SETUP') {
+    if (!wasEditingName) {
+      draftNickname = state.myNickname || myPlayer?.nickname || '';
+    }
+
+    // Section A: Player Color + Nickname + Ready (All Players)
+    const playerBox = document.createElement('div');
+    playerBox.className = 'bg-slate-950/75 border border-white/15 rounded-3xl p-4 space-y-3 shadow-xl';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'flex items-center justify-between';
+    titleRow.innerHTML = `
+      <span class="text-xs font-black uppercase tracking-wider text-amber-300">Atur Pemain Kamu</span>
+      <span class="text-[11px] font-bold ${state.myReady ? 'text-emerald-300' : 'text-slate-400'}">
+        ${state.myReady ? '✓ SIAP' : 'Belum Siap'}
+      </span>
+    `;
+    playerBox.appendChild(titleRow);
+
+    // Color picker (4 Ludo colors)
+    const colorGrid = document.createElement('div');
+    colorGrid.className = 'grid grid-cols-4 gap-2';
+    for (const c of state.colors || []) {
+      const isMine = c.seatIdx === state.mySeatIdx;
+      const isTakenByOther = c.ownerSlot !== null && c.ownerSlot !== myPlayer?.slot;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.disabled = isTakenByOther;
+      btn.className = `p-2 rounded-2xl border-2 flex flex-col items-center gap-1 transition ${
+        isMine
+          ? 'bg-white/15 scale-[1.02] shadow-lg'
+          : isTakenByOther
+          ? 'bg-white/5 opacity-35 cursor-not-allowed'
+          : 'bg-slate-900/70 active:scale-95'
+      }`;
+      btn.style.borderColor = isMine ? '#ffffff' : c.color;
+      btn.innerHTML = `
+        <span class="w-6 h-6 rounded-full shadow" style="background:${c.color}"></span>
+        <span class="text-[11px] font-black text-white">${c.name}</span>
+        <span class="text-[9px] truncate w-full text-center ${isMine ? 'text-amber-300 font-bold' : 'text-slate-300'}">
+          ${isMine ? 'KAMU' : isTakenByOther ? c.ownerName : 'Pilih'}
+        </span>
+      `;
+      if (!isTakenByOther) {
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          navigator.vibrate?.(12);
+          sendPlayerAction({ kind: 'SET_COLOR', seatIdx: c.seatIdx });
+        });
+      }
+      colorGrid.appendChild(btn);
+    }
+    playerBox.appendChild(colorGrid);
+
+    // Nickname Editor
+    const nameRow = document.createElement('form');
+    nameRow.className = 'flex items-center gap-2';
+    nameRow.innerHTML = `
+      <input
+        id="setup-name-input"
+        type="text"
+        maxlength="16"
+        placeholder="Ganti nama..."
+        class="flex-1 min-w-0 bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+      />
+      <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-black bg-white/15 border border-white/20 text-white active:scale-95 shrink-0">
+        Simpan
+      </button>
+    `;
+    const nameInputEl = nameRow.querySelector('#setup-name-input');
+    nameInputEl.value = draftNickname;
+    nameInputEl.addEventListener('input', (e) => {
+      draftNickname = e.target.value;
+    });
+    nameRow.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const clean = draftNickname.trim().slice(0, 16);
+      if (!clean) return;
+      nameInputEl.blur();
+      navigator.vibrate?.(12);
+      sendPlayerAction({ kind: 'SET_NAME', nickname: clean });
+    });
+    playerBox.appendChild(nameRow);
+
+    // Ready Toggle Button
+    const readyBtn = document.createElement('button');
+    readyBtn.type = 'button';
+    readyBtn.className = state.myReady
+      ? 'w-full py-2.5 rounded-2xl font-black text-xs bg-emerald-400 text-slate-950 shadow-[0_3px_0_#047857] active:translate-y-0.5'
+      : 'w-full py-2.5 rounded-2xl font-black text-xs bg-white/10 border border-white/20 text-white active:scale-95';
+    readyBtn.textContent = state.myReady ? '✓ KAMU SUDAH SIAP (TAP BATAL)' : 'TANDAI SIAP ✓';
+    readyBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(14);
+      sendPlayerAction({ kind: 'TOGGLE_READY' });
+    });
+    playerBox.appendChild(readyBtn);
+
+    dynamicPad.appendChild(playerBox);
+
+    // Section B: Leader Arena Settings (P1 Only)
+    if (isLeader) {
+      const arenaBox = document.createElement('div');
+      arenaBox.className = 'bg-slate-950/80 border-2 border-amber-400/50 rounded-3xl p-4 space-y-3 shadow-2xl';
+      arenaBox.innerHTML = `<span class="block text-xs font-black uppercase tracking-wider text-amber-300">Pengaturan Papan &amp; Match (P1)</span>`;
+
+      // Board Themes
+      const themeRow = document.createElement('div');
+      themeRow.className = 'grid grid-cols-3 gap-2';
+      const themes = [
+        { id: 'neon', label: '⚡ Neon' },
+        { id: 'classic', label: '🪵 Klasik' },
+        { id: 'candy', label: '🍬 Candy' },
+      ];
+      for (const th of themes) {
+        const active = state.boardTheme === th.id;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `py-2 px-2 rounded-xl text-xs font-black border transition ${
+          active
+            ? 'bg-amber-400 text-slate-950 border-amber-300'
+            : 'bg-white/5 text-slate-200 border-white/15 active:scale-95'
+        }`;
+        b.textContent = th.label;
+        b.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          navigator.vibrate?.(10);
+          sendPlayerAction({ kind: 'SET_THEME', theme: th.id });
+        });
+        themeRow.appendChild(b);
+      }
+      arenaBox.appendChild(themeRow);
+
+      // Mode & Bot Toggle Row
+      const optRow = document.createElement('div');
+      optRow.className = 'grid grid-cols-2 gap-2';
+
+      const modeBtn = document.createElement('button');
+      modeBtn.type = 'button';
+      modeBtn.className = 'py-2 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/20 text-white active:scale-95';
+      modeBtn.textContent = state.gameMode === 'quick' ? 'Mode: ⚡ Quick (2 Bidak)' : 'Mode: 🎲 Classic (4 Bidak)';
+      modeBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'SET_MODE', mode: state.gameMode === 'quick' ? 'classic' : 'quick' });
+      });
+
+      const botBtn = document.createElement('button');
+      botBtn.type = 'button';
+      botBtn.className = `py-2 px-3 rounded-xl text-xs font-bold border active:scale-95 ${
+        state.fillBots
+          ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+          : 'bg-white/10 border-white/20 text-slate-200'
+      }`;
+      botBtn.textContent = state.fillBots ? '🤖 AI Bot: ON' : '🤖 AI Bot: OFF';
+      botBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'TOGGLE_BOTS' });
+      });
+
+      optRow.append(modeBtn, botBtn);
+      arenaBox.appendChild(optRow);
+
+      if (state.startWarning) {
+        const warn = document.createElement('p');
+        warn.className = 'text-[11px] font-bold text-rose-300 text-center';
+        warn.textContent = state.startWarning;
+        arenaBox.appendChild(warn);
+      }
+
+      // Action buttons: Back to Main Menu + Start Match
+      const footerRow = document.createElement('div');
+      footerRow.className = 'flex items-center gap-2 pt-1';
+
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'px-4 py-3 rounded-2xl text-xs font-bold bg-white/10 border border-white/20 text-white active:scale-95';
+      backBtn.textContent = '◀ Menu';
+      backBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+
+      const startMatchBtn = document.createElement('button');
+      startMatchBtn.type = 'button';
+      startMatchBtn.disabled = !state.canStart;
+      startMatchBtn.className =
+        'flex-1 py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 disabled:opacity-40 disabled:shadow-none';
+      startMatchBtn.textContent = 'MULAI PERTANDINGAN ▶';
+      startMatchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!state.canStart) return;
+        navigator.vibrate?.(22);
+        sendPlayerAction({ kind: 'START_MATCH' });
+      });
+
+      footerRow.append(backBtn, startMatchBtn);
+      arenaBox.appendChild(footerRow);
+      dynamicPad.appendChild(arenaBox);
+    }
+
+    if (wasEditingName) {
+      const freshInput = document.getElementById('setup-name-input');
+      if (freshInput) {
+        freshInput.focus();
+        if (selStart !== null && selEnd !== null) {
+          freshInput.setSelectionRange(selStart, selEnd);
+        }
+      }
+    }
+    return;
+  }
+
+  // 4. GAMEPLAY: ROLL DICE
   if (state.phase === 'ROLL') {
     const info = document.createElement('div');
     info.className = 'text-center space-y-1';
@@ -235,6 +573,7 @@ function renderLudoPad() {
     return;
   }
 
+  // 5. GAMEPLAY: PICK TOKEN
   if (state.phase === 'PICK_TOKEN') {
     const header = document.createElement('div');
     header.className = 'flex items-center justify-between bg-slate-950/70 border border-white/15 rounded-2xl px-4 py-2.5';
@@ -249,8 +588,9 @@ function renderLudoPad() {
 
     const movesByIndex = new Map((state.validMoves || []).map((m) => [m.tokenIndex, m]));
     const tokenActions = [ACTION.TOKEN_0, ACTION.TOKEN_1, ACTION.TOKEN_2, ACTION.TOKEN_3];
+    const tokenCount = state.tokenCount || 4;
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < tokenCount; i++) {
       const move = movesByIndex.get(i);
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -290,46 +630,56 @@ function renderLudoPad() {
     return;
   }
 
+  // 6. VICTORY PODIUM
   if (state.phase === 'GAME_OVER') {
     const isWinner = state.winnerSlot === myPlayer?.slot;
     const card = document.createElement('div');
-    card.className = 'bg-slate-950/80 border-2 border-amber-400 rounded-3xl p-6 text-center space-y-4 shadow-2xl';
+    card.className = 'bg-slate-950/80 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
     card.innerHTML = `
       <div class="text-4xl">${isWinner ? '🏆' : '🎉'}</div>
       <h2 class="text-xl font-black text-white">${isWinner ? 'KAMU MENANG!' : `${state.winnerName} Menang!`}</h2>
       <p class="text-xs text-indigo-200">${state.rankText || 'Pertandingan Ludo selesai'}</p>
     `;
 
-    if (myPlayer?.isLeader) {
+    if (isLeader) {
       const rematchBtn = document.createElement('button');
       rematchBtn.type = 'button';
       rematchBtn.className =
         'w-full py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5';
-      rematchBtn.textContent = 'MAIN LAGI (REMATCH)';
+      rematchBtn.textContent = '🔁 MAIN LAGI (REMATCH)';
       rematchBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         sendBinaryInput(ACTION.REMATCH, 1);
       });
 
-      const storeBtn = document.createElement('button');
-      storeBtn.type = 'button';
-      storeBtn.className =
-        'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white active:scale-95';
-      storeBtn.textContent = 'KEMBALI KE STORE GAME';
-      storeBtn.addEventListener('pointerdown', (e) => {
+      const setupBtn = document.createElement('button');
+      setupBtn.type = 'button';
+      setupBtn.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 active:scale-95';
+      setupBtn.textContent = '🎨 UBAH SETUP (WARNA / PAPAN)';
+      setupBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        sendJson({ type: MSG.RETURN_TO_LOBBY });
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'SETUP' });
       });
 
-      card.appendChild(rematchBtn);
-      card.appendChild(storeBtn);
+      const menuBtn = document.createElement('button');
+      menuBtn.type = 'button';
+      menuBtn.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white active:scale-95';
+      menuBtn.textContent = '📋 MAIN MENU LUDO';
+      menuBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+
+      card.append(rematchBtn, setupBtn, menuBtn);
     }
 
     dynamicPad.appendChild(card);
     return;
   }
 
-  // Default WAIT phase
+  // 7. DEFAULT WAIT SCREEN
   const waitCard = document.createElement('div');
   waitCard.className = 'bg-slate-950/70 border border-white/15 rounded-3xl p-6 text-center space-y-3 shadow-xl';
   waitCard.innerHTML = `
@@ -419,15 +769,9 @@ ws.addEventListener('message', (event) => {
       myPlayer = msg.player;
       currentGame = msg.game;
       availableGames = msg.games || [];
+      draftNickname = myPlayer.nickname;
 
-      waitingPlayerCard.style.borderColor = myPlayer.color;
-      waitingSlotLabel.textContent = `P${myPlayer.slot + 1}`;
-      playerAvatar.style.background = myPlayer.color;
-      playerAvatar.textContent = (myPlayer.nickname || 'P').charAt(0).toUpperCase();
-      playerNameBadge.textContent = myPlayer.nickname;
-
-      ctrlColorDot.style.background = myPlayer.color;
-      ctrlPlayerName.textContent = myPlayer.nickname;
+      updatePlayerHeaderUI();
       updateWaitingStoreUI();
 
       if (msg.phase === 'PLAYING' && currentGame) {
@@ -442,7 +786,7 @@ ws.addEventListener('message', (event) => {
       if (myPlayer && myPlayer.slot === msg.leaderSlot) {
         myPlayer.isLeader = true;
         updateWaitingStoreUI();
-        if (currentGame?.controllerType === 'ludo-pad' && ludoState?.phase === 'GAME_OVER') {
+        if (currentGame?.controllerType === 'ludo-pad') {
           renderLudoPad();
         }
       }
@@ -455,7 +799,7 @@ ws.addEventListener('message', (event) => {
 
     case MSG.GAME_STARTED:
       currentGame = msg.game;
-      ludoState = { phase: 'WAIT', message: 'Menyiapkan papan Ludo...' };
+      ludoState = { phase: 'MAIN_MENU' };
       renderControllerLayout(currentGame);
       showScreen(controllerScreen);
       break;

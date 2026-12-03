@@ -20,3 +20,8 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Controller renderer `ludo-pad` di `public/core/controllerEngine.js` (Lempar Dadu, Pilih Bidak #1–#4, Emote Bar, Rematch/Store)
 - [x] **Step 6 — Pengujian E2E & Push ke GitHub**
   - Terverifikasi alur `P1` pilih Ludo via HP -> Emote binary -> `HOST_TO_PLAYER` -> Lempar dadu -> Zona Aman & Capture -> Push ke `main`
+- [x] **Step 7 — Ludo Main Menu & Pre-Game Setup Lounge** (`docs/LUDO_MAIN_MENU_PLAN.md`)
+  - Jalur JSON generik `PLAYER_TO_HOST` / `PLAYER_ACTION` untuk konfigurasi menu/setup game
+  - Layar `MAIN_MENU`, `RULES`, dan `MATCH_SETUP` (pilih warna eksklusif, edit nama real-time, toggle siap, 3 tema papan `neon`/`classic`/`candy` dengan live preview, mode `classic`/`quick`, toggle AI Bot ON/OFF)
+  - Terverifikasi E2E & unit test untuk semua layar, color lock, edit nama, mode Quick, dan 3 tema papan
+

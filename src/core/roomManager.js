@@ -238,6 +238,29 @@ export class RoomManager {
     });
   }
 
+  relayPlayerToHost(playerWs, msg) {
+    const meta = this.socketMeta.get(playerWs);
+    if (!meta || meta.role !== 'player') return;
+    const room = this.rooms.get(meta.roomId);
+    if (!room || room.phase !== 'PLAYING') return;
+
+    // Optional nickname sync in room state if player edits name in game setup
+    const payload = msg.payload || {};
+    if (payload.kind === 'SET_NAME' && typeof payload.nickname === 'string') {
+      const cleanName = payload.nickname.trim().slice(0, 16);
+      if (cleanName) {
+        const player = room.players.get(meta.slot);
+        if (player) player.nickname = cleanName;
+      }
+    }
+
+    this.sendJson(room.hostWs, {
+      type: MSG.PLAYER_ACTION,
+      fromSlot: meta.slot,
+      payload,
+    });
+  }
+
   /**
    * Ultra-low-latency binary input relay:
    * Phone -> [BIN_OP.INPUT, actionCode, pressed]

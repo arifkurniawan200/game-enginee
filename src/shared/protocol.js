@@ -70,9 +70,11 @@ export const MSG = {
   HOST_DISCONNECTED: 'HOST_DISCONNECTED',
   LEADER_CHANGED: 'LEADER_CHANGED',
 
-  // 2-Way State Sync: Host -> Server -> Specific Phone
+  // 2-Way State Sync: Host <-> Specific Phone
   HOST_TO_PLAYER: 'HOST_TO_PLAYER',
   HOST_STATE: 'HOST_STATE',
+  PLAYER_TO_HOST: 'PLAYER_TO_HOST',
+  PLAYER_ACTION: 'PLAYER_ACTION',
 
   // Server -> Both
   GAME_SELECTED: 'GAME_SELECTED',

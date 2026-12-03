@@ -13,6 +13,14 @@
       user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
+    input {
+      -webkit-user-select: text;
+      user-select: text;
+      touch-action: manipulation;
+    }
+    #dynamic-pad {
+      touch-action: pan-y;
+    }
   </style>
 </head>
 <body class="relative bg-gradient-to-br from-indigo-950 via-slate-900 to-purple-950 text-white h-[100dvh] flex flex-col overflow-hidden">
@@ -136,15 +144,15 @@
     </header>
 
     <!-- Dynamic Gamepad Stage -->
-    <div id="controller-body" class="flex-1 flex flex-col p-4 sm:p-6 overflow-hidden">
+    <div id="controller-body" class="flex-1 flex flex-col p-4 sm:p-6 overflow-y-auto">
       <!-- Standard D-pad + Actions container -->
       <div id="standard-pad" class="flex-1 flex items-center justify-between gap-4">
         <div id="dpad-container" class="flex items-center gap-3 sm:gap-4 h-full max-h-56"></div>
         <div id="actions-container" class="flex items-center justify-end gap-3 h-full max-h-56 flex-1"></div>
       </div>
 
-      <!-- Dynamic State-Driven Container (e.g. Ludo) -->
-      <div id="dynamic-pad" class="hidden flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3"></div>
+      <!-- Dynamic State-Driven Container (e.g. Ludo Menu, Setup, Gameplay) -->
+      <div id="dynamic-pad" class="hidden flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1"></div>
     </div>
   </main>
 

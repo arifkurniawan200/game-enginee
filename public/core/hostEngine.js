@@ -145,6 +145,9 @@ async function startGameLoop(gameManifest, playersList) {
         vibrateMs,
       });
     },
+    getLeaderSlot() {
+      return leaderSlot;
+    },
     returnToLobby() {
       sendJson({ type: MSG.RETURN_TO_LOBBY });
     },
@@ -252,6 +255,9 @@ ws.addEventListener('message', (event) => {
     case MSG.LEADER_CHANGED:
       leaderSlot = msg.leaderSlot;
       renderPlayers();
+      if (activeGameModule?.onLeaderChanged) {
+        activeGameModule.onLeaderChanged(leaderSlot);
+      }
       break;
 
     case MSG.PLAYER_LEFT:
@@ -262,6 +268,21 @@ ws.addEventListener('message', (event) => {
       }
       break;
 
+    case MSG.PLAYER_ACTION: {
+      const p = players.get(msg.fromSlot);
+      if (p && msg.payload?.kind === 'SET_NAME' && typeof msg.payload.nickname === 'string') {
+        const clean = msg.payload.nickname.trim().slice(0, 16);
+        if (clean) {
+          p.nickname = clean;
+          renderPlayers();
+        }
+      }
+      if (activeGameModule?.onPlayerAction) {
+        activeGameModule.onPlayerAction(msg.fromSlot, msg.payload || {});
+      }
+      break;
+    }
+
     case MSG.GAME_STARTED:
       startGameLoop(msg.game, msg.players);
       break;
@@ -270,6 +291,7 @@ ws.addEventListener('message', (event) => {
       stopGameLoop();
       gameScreen.classList.add('hidden');
       lobbyScreen.classList.remove('hidden');
+      renderPlayers();
       break;
   }
 });
