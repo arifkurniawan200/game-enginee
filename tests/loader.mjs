@@ -16,5 +16,11 @@ export async function resolve(specifier, context, nextResolve) {
       url: pathToFileURL(path.join(ROOT, 'node_modules/three/build/three.module.js')).href,
     };
   }
+  if (specifier.startsWith('/core/')) {
+    return {
+      shortCircuit: true,
+      url: pathToFileURL(path.join(ROOT, 'public', specifier.slice(1))).href,
+    };
+  }
   return nextResolve(specifier, context);
 }

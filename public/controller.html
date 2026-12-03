@@ -64,9 +64,11 @@
   <!-- JOIN SCREEN -->
   <main id="join-screen" class="relative z-10 flex-1 flex flex-col justify-center max-w-md w-full mx-auto p-6 gap-5">
     <div class="text-center space-y-2">
-      <span class="inline-block px-3 py-1 rounded-full text-[11px] font-black bg-amber-400 text-slate-950 uppercase tracking-wider shadow">
-        Couch Party Controller
-      </span>
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#070d1d]/90 border border-cyan-400/45 shadow mx-auto">
+        <img src="/assets/qubalabs_logo.png" alt="QubaLabs" class="w-4 h-4 rounded object-contain" />
+        <span class="text-[10px] font-black tracking-wider uppercase text-cyan-300">Powered by</span>
+        <span class="text-xs font-black text-white -ml-1">Quba<span class="text-cyan-300">Labs</span></span>
+      </div>
       <h1 class="text-3xl font-black tracking-tight text-white">Gabung Room</h1>
       <p class="text-indigo-200/80 text-xs">Masukkan kode 4 huruf di layar TV &amp; nickname kamu</p>
     </div>
@@ -133,9 +135,12 @@
         <button id="store-prev-btn" type="button" class="w-12 h-14 rounded-2xl bg-white/10 active:scale-95 border border-white/20 text-xl font-black">
           ◀
         </button>
-        <div class="flex-1 bg-indigo-950/80 border border-white/15 rounded-2xl px-3 py-2.5 min-w-0">
-          <p id="p1-game-title" class="text-sm font-black text-white truncate">Ludo Party</p>
-          <p id="p1-game-desc" class="text-[11px] text-indigo-200 truncate">4-Player Board</p>
+        <div class="flex-1 bg-indigo-950/80 border border-white/15 rounded-2xl px-3 py-2 min-w-0 flex items-center gap-2.5 text-left">
+          <div id="p1-game-logo" class="w-10 h-10 shrink-0 flex items-center justify-center"></div>
+          <div class="min-w-0 flex-1">
+            <p id="p1-game-title" class="text-sm font-black text-white truncate">Ludo Party</p>
+            <p id="p1-game-desc" class="text-[11px] text-indigo-200 truncate">4-Player Board</p>
+          </div>
         </div>
         <button id="store-next-btn" type="button" class="w-12 h-14 rounded-2xl bg-white/10 active:scale-95 border border-white/20 text-xl font-black">
           ▶

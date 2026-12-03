@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const SEAT_COLORS = ['#22d3ee', '#f43f5e', '#a3e635', '#facc15', '#e879f9', '#fb923c', '#38bdf8', '#34d399'];
 
@@ -30,7 +31,7 @@ export default class DrawGuessHost {
     this.wordQueue = shuffle(WORD_BANK);
     this.round = 0;
     this.maxRounds = 4;
-    this.phase = 'DRAWING'; // DRAWING | ROUND_END | GAME_OVER
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | DRAWING | ROUND_END | GAME_OVER
     this.roundTimer = 45;
     this.revealTimer = 0;
     this.artistIdx = 0;
@@ -45,7 +46,7 @@ export default class DrawGuessHost {
     this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
-    this.startNextRound();
+    this.syncAllPhones();
   }
 
   getLeaderSlot() {
@@ -206,6 +207,10 @@ export default class DrawGuessHost {
 
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
+    if (this.phase === 'MAIN_MENU' && actionCode === ACTION.ACTION && playerSlot === this.getLeaderSlot()) {
+      this.startNextRound();
+      return;
+    }
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
       this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
@@ -217,6 +222,10 @@ export default class DrawGuessHost {
 
   onPlayerAction(playerSlot, payload) {
     if (!payload?.kind) return;
+    if (payload.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.startNextRound();
+      return;
+    }
     if (payload.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
       this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
@@ -320,6 +329,20 @@ export default class DrawGuessHost {
 
   render() {
     const { ctx, width, height } = this;
+    if (this.phase === 'MAIN_MENU') {
+      renderNeoArcadeTitleScreen(ctx, width, height, 'draw-guess', {
+        animTime: this.animTime,
+        players: this.players.map((p) => ({
+          slot: p.slot,
+          emoteKey: p.idx,
+          nickname: p.nickname,
+          color: p.color,
+        })),
+        emotes: this.emotes,
+      });
+      return;
+    }
+
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, '#0f172a');
     grad.addColorStop(1, '#1e1b4b');

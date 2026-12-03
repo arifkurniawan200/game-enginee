@@ -1,5 +1,6 @@
 import { ACTION, BIN_OP, EMOTES, MSG } from '/shared/protocol.js';
 import { soundFx } from '/core/soundFx.js';
+import { getGameLogoSvg } from '/core/gameBranding.js';
 
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
@@ -58,7 +59,7 @@ function renderGames() {
   selectedGameTitleEl.textContent = activeGame ? activeGame.name : 'Belum ada game';
   selectedGameDescEl.textContent = activeGame?.description || '';
   if (selectedGameIconEl) {
-    selectedGameIconEl.textContent = activeGame?.icon || '🎮';
+    selectedGameIconEl.innerHTML = activeGame ? getGameLogoSvg(activeGame.id, 'w-11 h-11') : '🎮';
   }
 
   gameListEl.innerHTML = '';
@@ -66,12 +67,12 @@ function renderGames() {
     const isSelected = game.id === selectedGameId;
     const pill = document.createElement('button');
     pill.type = 'button';
-    pill.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+    pill.className = `px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-2 ${
       isSelected
         ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
         : 'bg-white/5 text-indigo-100 border-white/15 hover:bg-white/10'
     }`;
-    pill.textContent = `${game.icon ? game.icon + ' ' : ''}${game.name}`;
+    pill.innerHTML = `${getGameLogoSvg(game.id, 'w-5 h-5 shrink-0')}<span>${escapeHtml(game.name)}</span>`;
     pill.addEventListener('click', () => {
       selectedGameId = game.id;
       sendJson({ type: MSG.SELECT_GAME, gameId: game.id });

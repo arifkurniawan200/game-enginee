@@ -1,5 +1,6 @@
 import * as THREE from '/vendor/three/three.module.js';
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const SEAT_COLORS = [
   { name: 'Biru', hex: '#22d3ee', int: 0x22d3ee },
@@ -3739,115 +3740,21 @@ export default class TurboKart3DHost {
 
   renderMainMenuHud() {
     const { ctx, width, height } = this;
-    ctx.fillStyle = 'rgba(7, 11, 20, 0.56)';
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    ctx.fillStyle = '#fbbf24';
-    ctx.beginPath();
-    ctx.roundRect(width / 2 - 140, 62, 280, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = '#090d16';
-    ctx.font = '900 13px sans-serif';
-    ctx.fillText('3D WEBGL SPLIT-SCREEN', width / 2, 79);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 66px sans-serif';
-    ctx.fillText('🏎️ TURBO KART 3D', width / 2, 154);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 18px sans-serif';
-    ctx.fillText('Pilih mode balapan langsung dari HP Player 1', width / 2, 204);
-
-    const cards = [
-      {
-        x: width / 2 - 530,
-        title: '⚡ QUICK RACE',
-        sub: '1 sirkuit cepat, Drift & Jump!',
-        badge: '1 BALAPAN',
-        color: '#22d3ee',
-      },
-      {
-        x: width / 2 - 170,
-        title: '🏆 TURNAMEN',
-        sub: 'Seri multi-ronde + Custom Rules!',
-        badge: 'CUSTOM CUP',
-        color: '#fbbf24',
-      },
-      {
-        x: width / 2 + 190,
-        title: '🥊 BUMPER ARENA',
-        sub: 'Tabrak lawan keluar arena 3D!',
-        badge: 'SUMO BATTLE',
-        color: '#f43f5e',
-      },
-    ];
-
-    for (const c of cards) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.beginPath();
-      ctx.roundRect(c.x, 256, 340, 190, 26);
-      ctx.fill();
-      ctx.strokeStyle = c.color;
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
-
-      ctx.fillStyle = c.color;
-      ctx.beginPath();
-      ctx.roundRect(c.x + 95, 278, 150, 26, 13);
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.font = '900 11px sans-serif';
-      ctx.fillText(c.badge, c.x + 170, 291);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 25px sans-serif';
-      ctx.fillText(c.title, c.x + 170, 344);
-
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '500 14px sans-serif';
-      ctx.fillText(c.sub, c.x + 170, 396);
-    }
-
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 16px sans-serif';
-    ctx.fillText('📜 Cara Main & Item    •    🏠 Kembali ke Store Game', width / 2, 502);
-
-    // Connected racers bar
-    const humans = Array.from(this.humans.values()).sort((a, b) => a.slot - b.slot);
-    const pw = 220;
-    const gap = 16;
-    let sx = width / 2 - (humans.length * pw + Math.max(0, humans.length - 1) * gap) / 2;
-    for (const h of humans) {
-      const col = SEAT_COLORS[h.seatIdx].hex;
-      const py = height - 92;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-      ctx.beginPath();
-      ctx.roundRect(sx, py, pw, 54, 16);
-      ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 16px sans-serif';
-      ctx.fillText(`${h.avatar} ${h.nickname}`, sx + 18, py + 27);
-
-      const em = this.slotEmotes.get(h.slot);
-      if (em) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.roundRect(sx + pw - 48, py - 18, 40, 30, 15);
-        ctx.fill();
-        ctx.textAlign = 'center';
-        ctx.font = '18px sans-serif';
-        ctx.fillText(em.emoji, sx + pw - 28, py - 3);
-      }
-      sx += pw + gap;
-    }
+    const humans = Array.from(this.humans.values())
+      .sort((a, b) => a.slot - b.slot)
+      .map((h) => ({
+        slot: h.slot,
+        emoteKey: h.slot,
+        nickname: h.nickname,
+        avatar: h.avatar,
+        color: SEAT_COLORS[h.seatIdx].hex,
+      }));
+    renderNeoArcadeTitleScreen(ctx, width, height, 'turbo-kart', {
+      animTime: this.animTime,
+      transparentBackdrop: true,
+      players: humans,
+      emotes: this.slotEmotes,
+    });
   }
 
   renderRulesHud() {

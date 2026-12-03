@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const SEAT_COLORS = ['#22d3ee', '#f43f5e', '#a3e635', '#facc15', '#e879f9', '#fb923c', '#38bdf8', '#34d399'];
 
@@ -17,7 +18,7 @@ export default class HotPotatoHost {
     this.fuseTimer = 9;
     this.tickAccum = 0;
     this.passCount = 0;
-    this.phase = 'PLAYING'; // PLAYING | ROUND_BOOM | GAME_OVER
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | PLAYING | ROUND_BOOM | GAME_OVER
     this.boomTimer = 0;
     this.boomPos = { x: this.width / 2, y: this.height / 2 };
     this.particles = [];
@@ -28,7 +29,7 @@ export default class HotPotatoHost {
     this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
-    this.startNewRound();
+    this.syncAllPhones();
   }
 
   getLeaderSlot() {
@@ -200,6 +201,10 @@ export default class HotPotatoHost {
 
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
+    if (this.phase === 'MAIN_MENU' && actionCode === ACTION.ACTION && playerSlot === this.getLeaderSlot()) {
+      this.startNewRound();
+      return;
+    }
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
       this._reportedMatchResult = false;
       this.players.forEach((p) => {
@@ -220,7 +225,9 @@ export default class HotPotatoHost {
 
   onPlayerAction(playerSlot, payload) {
     if (!payload?.kind) return;
-    if (payload.kind === 'PASS_BOMB' && this.phase === 'PLAYING') {
+    if (payload.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.startNewRound();
+    } else if (payload.kind === 'PASS_BOMB' && this.phase === 'PLAYING') {
       const p = this.players.find((x) => x.slot === playerSlot);
       if (p) this.passBomb(p.idx, Number(payload.targetIdx));
     } else if (payload.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
@@ -359,6 +366,20 @@ export default class HotPotatoHost {
 
   render() {
     const { ctx, width, height } = this;
+    if (this.phase === 'MAIN_MENU') {
+      renderNeoArcadeTitleScreen(ctx, width, height, 'hot-potato', {
+        animTime: this.animTime,
+        players: this.players.map((p) => ({
+          slot: p.slot,
+          emoteKey: p.idx,
+          nickname: p.nickname,
+          color: p.color,
+        })),
+        emotes: this.emotes,
+      });
+      return;
+    }
+
     const grad = ctx.createRadialGradient(width / 2, height / 2, 40, width / 2, height / 2, 720);
     grad.addColorStop(0, '#1e1b4b');
     grad.addColorStop(1, '#070b14');

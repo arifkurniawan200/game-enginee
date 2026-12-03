@@ -1,4 +1,5 @@
 import { ACTION, ACTION_BY_NAME, EMOTES, MSG, encodeClientEmote, encodeClientInput } from '/shared/protocol.js';
+import { GAME_BRANDS, getGameLogoSvg } from '/core/gameBranding.js';
 
 const joinScreen = document.getElementById('join-screen');
 const waitingScreen = document.getElementById('waiting-screen');
@@ -20,6 +21,7 @@ const p1StoreControls = document.getElementById('p1-store-controls');
 const guestWaitingBox = document.getElementById('guest-waiting-box');
 const storePrevBtn = document.getElementById('store-prev-btn');
 const storeNextBtn = document.getElementById('store-next-btn');
+const p1GameLogo = document.getElementById('p1-game-logo');
 const p1GameTitle = document.getElementById('p1-game-title');
 const p1GameDesc = document.getElementById('p1-game-desc');
 const p1StartBtn = document.getElementById('p1-start-btn');
@@ -202,7 +204,10 @@ function updateWaitingStoreUI() {
 
   const gameName = currentGame?.name || 'Menunggu...';
   waitingGameName.textContent = gameName;
-  p1GameTitle.textContent = `${currentGame?.icon ? currentGame.icon + ' ' : ''}${gameName}`;
+  if (p1GameLogo) {
+    p1GameLogo.innerHTML = currentGame?.id ? getGameLogoSvg(currentGame.id, 'w-10 h-10') : '';
+  }
+  p1GameTitle.textContent = gameName;
   p1GameDesc.textContent = currentGame?.description || '';
 }
 
@@ -312,11 +317,11 @@ function renderLudoPad() {
   // 1. LUDO MAIN MENU
   if (state.phase === 'MAIN_MENU') {
     const card = document.createElement('div');
-    card.className = 'bg-slate-950/75 border border-white/15 rounded-3xl p-5 space-y-3.5 text-center shadow-2xl';
+    card.className = 'bg-slate-950/80 border border-white/15 rounded-3xl p-5 space-y-3.5 text-center shadow-2xl';
     card.innerHTML = `
-      <div class="text-4xl">🎲</div>
+      <div class="flex justify-center">${getGameLogoSvg('ludo', 'w-16 h-16')}</div>
       <div>
-        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 uppercase">Ludo Main Menu</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 uppercase">Powered by QubaLabs</span>
         <h2 class="text-2xl font-black text-white mt-1.5">LUDO PARTY</h2>
       </div>
     `;
@@ -1526,9 +1531,9 @@ function renderKartPad() {
     const card = document.createElement('div');
     card.className = 'bg-slate-950/80 border border-white/15 rounded-3xl p-5 space-y-3 text-center shadow-2xl';
     card.innerHTML = `
-      <div class="text-4xl">🏎️</div>
+      <div class="flex justify-center">${getGameLogoSvg('turbo-kart', 'w-16 h-16')}</div>
       <div>
-        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 uppercase">3D WebGL Split-Screen</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 uppercase">Powered by QubaLabs</span>
         <h2 class="text-2xl font-black text-white mt-1.5">TURBO KART 3D</h2>
       </div>
     `;
@@ -2099,8 +2104,62 @@ function renderKartPad() {
   dynamicPad.appendChild(wait);
 }
 
+function renderPartyTitlePad(gameId) {
+  const brand = GAME_BRANDS[gameId] || GAME_BRANDS['hot-potato'];
+  const isLeader = Boolean(myPlayer?.isLeader);
+  dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+  dynamicPad.innerHTML = '';
+
+  const card = document.createElement('div');
+  card.className = 'bg-slate-950/85 border-2 border-cyan-400/45 rounded-3xl p-5 space-y-3.5 text-center shadow-2xl';
+  card.innerHTML = `
+    <div class="flex justify-center">${getGameLogoSvg(gameId, 'w-20 h-20')}</div>
+    <div>
+      <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-400/15 border border-cyan-400/40 text-cyan-300 uppercase">Powered by QubaLabs</span>
+      <h2 class="text-2xl font-black text-white mt-1.5">${brand.name}</h2>
+      <p class="text-xs text-slate-300 mt-1">${brand.subtitle}</p>
+    </div>
+  `;
+
+  if (isLeader) {
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className =
+      'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 transition';
+    startBtn.textContent = '▶ MULAI GAME SEKARANG!';
+    startBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(20);
+      sendPlayerAction({ kind: 'START_MATCH' });
+    });
+
+    const storeBtn = document.createElement('button');
+    storeBtn.type = 'button';
+    storeBtn.className =
+      'w-full py-2.5 rounded-2xl font-bold text-xs bg-rose-500/20 border border-rose-400/40 text-rose-200 active:scale-95';
+    storeBtn.textContent = '🏠 KEMBALI KE STORE GAME';
+    storeBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      sendJson({ type: MSG.RETURN_TO_LOBBY });
+    });
+
+    card.append(startBtn, storeBtn);
+  } else {
+    const waitNote = document.createElement('p');
+    waitNote.className = 'text-xs text-indigo-200 bg-white/5 border border-white/10 rounded-2xl p-3.5';
+    waitNote.innerHTML = 'Menunggu <strong>Player 1</strong> menekan Mulai di HP-nya...<br/>Kirim emote kapan saja!';
+    card.appendChild(waitNote);
+  }
+
+  dynamicPad.appendChild(card);
+}
+
 function renderPotatoPad() {
   const state = ludoState || {};
+  if (state.phase === 'MAIN_MENU') {
+    renderPartyTitlePad('hot-potato');
+    return;
+  }
   const isLeader = Boolean(myPlayer?.isLeader);
   dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
   dynamicPad.innerHTML = '';
@@ -2201,6 +2260,10 @@ function renderPotatoPad() {
 
 function renderReactionPad() {
   const state = ludoState || {};
+  if (state.phase === 'MAIN_MENU') {
+    renderPartyTitlePad('reaction-duel');
+    return;
+  }
   const isLeader = Boolean(myPlayer?.isLeader);
   dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
   dynamicPad.innerHTML = '';
@@ -2271,6 +2334,10 @@ function renderReactionPad() {
 
 function renderDrawPad() {
   const state = ludoState || {};
+  if (state.phase === 'MAIN_MENU') {
+    renderPartyTitlePad('draw-guess');
+    return;
+  }
   const isLeader = Boolean(myPlayer?.isLeader);
 
   if (state.phase === 'GAME_OVER') {
@@ -2489,6 +2556,10 @@ function renderDrawPad() {
 
 function renderTriviaPad() {
   const state = ludoState || {};
+  if (state.phase === 'MAIN_MENU') {
+    renderPartyTitlePad('trivia-chaos');
+    return;
+  }
   const isLeader = Boolean(myPlayer?.isLeader);
   dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
   dynamicPad.innerHTML = '';
@@ -2579,6 +2650,10 @@ function renderTriviaPad() {
 
 function renderSoccerPad() {
   const state = ludoState || {};
+  if (state.phase === 'MAIN_MENU') {
+    renderPartyTitlePad('bumper-soccer');
+    return;
+  }
   const isLeader = Boolean(myPlayer?.isLeader);
 
   if (state.phase === 'GAME_OVER') {
@@ -2724,6 +2799,13 @@ function renderControllerLayout(game) {
     return;
   }
 
+  if (ludoState?.phase === 'MAIN_MENU' && game?.id) {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderPartyTitlePad(game.id);
+    return;
+  }
+
   dynamicPad.classList.add('hidden');
   standardPad.classList.remove('hidden');
   dpadContainer.innerHTML = '';
@@ -2859,6 +2941,7 @@ function handleWsMessage(event) {
         else if (currentGame?.controllerType === 'draw-pad') renderDrawPad();
         else if (currentGame?.controllerType === 'trivia-pad') renderTriviaPad();
         else if (currentGame?.controllerType === 'soccer-pad') renderSoccerPad();
+        else if (ludoState?.phase === 'MAIN_MENU' && currentGame) renderControllerLayout(currentGame);
       }
       break;
 
@@ -2897,6 +2980,8 @@ function handleWsMessage(event) {
         renderTriviaPad();
       } else if (currentGame?.controllerType === 'soccer-pad') {
         renderSoccerPad();
+      } else if (currentGame) {
+        renderControllerLayout(currentGame);
       }
       break;
 

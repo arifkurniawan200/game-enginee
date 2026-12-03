@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const TEAM_COLOR = ['#22d3ee', '#f43f5e']; // 0 = Cyan Left, 1 = Rose Right
 
@@ -16,7 +17,7 @@ export default class BumperSoccerHost {
     this.players = [];
     this.scores = [0, 0];
     this.matchClock = 75;
-    this.phase = 'PLAYING'; // PLAYING | GOAL_FREEZE | GAME_OVER
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | PLAYING | GOAL_FREEZE | GAME_OVER
     this.goalFreezeTimer = 0;
     this.particles = [];
     this.confetti = [];
@@ -211,6 +212,12 @@ export default class BumperSoccerHost {
   }
 
   onInput(playerSlot, actionCode, pressed) {
+    if (this.phase === 'MAIN_MENU') {
+      if (pressed && actionCode === ACTION.ACTION && playerSlot === this.getLeaderSlot()) {
+        this.restartMatch();
+      }
+      return;
+    }
     if (this.phase === 'GAME_OVER' && pressed && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
       this.restartMatch();
       return;
@@ -226,7 +233,9 @@ export default class BumperSoccerHost {
   }
 
   onPlayerAction(playerSlot, payload) {
-    if (payload?.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
+    if (payload?.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.restartMatch();
+    } else if (payload?.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
       this.restartMatch();
     }
   }
@@ -254,7 +263,7 @@ export default class BumperSoccerHost {
       if (em.timer <= 0) this.emotes.delete(idx);
     }
 
-    if (this.phase === 'GAME_OVER') return;
+    if (this.phase === 'MAIN_MENU' || this.phase === 'GAME_OVER') return;
     if (this.phase === 'GOAL_FREEZE') {
       this.goalFreezeTimer -= dt;
       if (this.goalFreezeTimer <= 0) {
@@ -413,6 +422,20 @@ export default class BumperSoccerHost {
 
   render() {
     const { ctx, width, height } = this;
+    if (this.phase === 'MAIN_MENU') {
+      renderNeoArcadeTitleScreen(ctx, width, height, 'bumper-soccer', {
+        animTime: this.animTime,
+        players: this.players.map((p) => ({
+          slot: p.slot,
+          emoteKey: p.idx,
+          nickname: p.nickname,
+          color: p.color,
+        })),
+        emotes: this.emotes,
+      });
+      return;
+    }
+
     ctx.fillStyle = '#070b14';
     ctx.fillRect(0, 0, width, height);
 

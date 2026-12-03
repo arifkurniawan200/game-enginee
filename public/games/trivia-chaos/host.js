@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const SEAT_COLORS = ['#22d3ee', '#f43f5e', '#a3e635', '#facc15', '#e879f9', '#fb923c', '#38bdf8', '#34d399'];
 
@@ -45,7 +46,7 @@ export default class TriviaChaosHost {
     this.deck = [];
     this.round = 0;
     this.maxRounds = 7;
-    this.phase = 'QUESTION'; // QUESTION | REVEAL | GAME_OVER
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | QUESTION | REVEAL | GAME_OVER
     this.timer = 14;
     this.question = null;
     this.confetti = [];
@@ -54,7 +55,7 @@ export default class TriviaChaosHost {
     this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
-    this.startNewMatch();
+    this.syncAllPhones();
   }
 
   getLeaderSlot() {
@@ -229,6 +230,10 @@ export default class TriviaChaosHost {
 
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
+    if (this.phase === 'MAIN_MENU' && actionCode === ACTION.ACTION && playerSlot === this.getLeaderSlot()) {
+      this.startNewMatch();
+      return;
+    }
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
       this.startNewMatch();
       return;
@@ -241,7 +246,9 @@ export default class TriviaChaosHost {
 
   onPlayerAction(playerSlot, payload) {
     if (!payload?.kind) return;
-    if (payload.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
+    if (payload.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.startNewMatch();
+    } else if (payload.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
       this.startNewMatch();
     } else if (payload.kind === 'ANSWER') {
       const p = this.players.find((x) => x.slot === playerSlot);
@@ -317,6 +324,20 @@ export default class TriviaChaosHost {
 
   render() {
     const { ctx, width, height } = this;
+    if (this.phase === 'MAIN_MENU') {
+      renderNeoArcadeTitleScreen(ctx, width, height, 'trivia-chaos', {
+        animTime: this.animTime,
+        players: this.players.map((p) => ({
+          slot: p.slot,
+          emoteKey: p.idx,
+          nickname: p.nickname,
+          color: p.color,
+        })),
+        emotes: this.emotes,
+      });
+      return;
+    }
+
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, '#090d16');
     grad.addColorStop(1, '#1e1b4b');

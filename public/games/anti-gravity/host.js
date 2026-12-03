@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const GRAVITY_ACCEL = 1650;
 const MOVE_SPEED = 360;
@@ -8,13 +9,17 @@ const CEILING_Y = 36;
 const FLOOR_Y = 684;
 
 export default class AntiGravityHost {
-  constructor(canvas, ctx, initialPlayers) {
+  constructor(canvas, ctx, initialPlayers, engineApi) {
     this.canvas = canvas;
     this.ctx = ctx;
     this.width = canvas.width;
     this.height = canvas.height;
+    this.engineApi = engineApi || {};
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | PLAYING
+    this.animTime = 0;
     this.entities = new Map();
     this.particles = [];
+    this.emotes = new Map();
 
     this.platforms = [
       // Lower & Mid platforms
@@ -36,9 +41,36 @@ export default class AntiGravityHost {
       { x: 740, y: CEILING_Y, w: 80, h: 18, dir: 'down' },
     ];
 
-    for (const p of initialPlayers) {
+    for (const p of initialPlayers || []) {
       this.spawnPlayer(p);
     }
+    this.syncAllPhones();
+  }
+
+  getLeaderSlot() {
+    if (this.engineApi?.getLeaderSlot) return this.engineApi.getLeaderSlot();
+    const first = Array.from(this.entities.values()).sort((a, b) => a.slot - b.slot)[0];
+    return first ? first.slot : 0;
+  }
+
+  onLeaderChanged() {
+    this.syncAllPhones();
+  }
+
+  syncAllPhones() {
+    if (!this.engineApi?.sendToPlayer) return;
+    for (const ent of this.entities.values()) {
+      this.engineApi.sendToPlayer(ent.slot, {
+        phase: this.phase,
+        myColor: ent.color,
+      });
+    }
+  }
+
+  startMatch() {
+    this.phase = 'PLAYING';
+    this.engineApi?.sfx?.powerup?.();
+    this.syncAllPhones();
   }
 
   spawnPlayer(p) {
@@ -62,6 +94,7 @@ export default class AntiGravityHost {
   onPlayerJoined(player) {
     if (!this.entities.has(player.slot)) {
       this.spawnPlayer(player);
+      this.syncAllPhones();
     }
   }
 
@@ -69,7 +102,24 @@ export default class AntiGravityHost {
     this.entities.delete(slot);
   }
 
+  onEmote(playerSlot, emoji) {
+    this.emotes.set(playerSlot, { emoji, timer: 2.0 });
+  }
+
+  onPlayerAction(playerSlot, payload) {
+    if (payload?.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.startMatch();
+    }
+  }
+
   onInput(playerSlot, actionCode, pressed) {
+    if (this.phase === 'MAIN_MENU') {
+      if (pressed && playerSlot === this.getLeaderSlot() && (actionCode === ACTION.ACTION || actionCode === ACTION.TOGGLE_GRAVITY)) {
+        this.startMatch();
+      }
+      return;
+    }
+
     const ent = this.entities.get(playerSlot);
     if (!ent) return;
 
@@ -81,6 +131,7 @@ export default class AntiGravityHost {
       ent.gravityDir *= -1;
       ent.vy *= 0.25; // Crisp momentum reversal
       ent.flips += 1;
+      this.engineApi?.sfx?.jump?.();
       this.spawnBurst(ent.x + PLAYER_SIZE / 2, ent.y + PLAYER_SIZE / 2, ent.color);
     }
   }
@@ -102,6 +153,12 @@ export default class AntiGravityHost {
   }
 
   update(dt) {
+    this.animTime += dt;
+    for (const [slot, em] of this.emotes.entries()) {
+      em.timer -= dt;
+      if (em.timer <= 0) this.emotes.delete(slot);
+    }
+
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
@@ -112,6 +169,8 @@ export default class AntiGravityHost {
         this.particles.splice(i, 1);
       }
     }
+
+    if (this.phase === 'MAIN_MENU') return;
 
     // Update players
     for (const ent of this.entities.values()) {
@@ -192,6 +251,21 @@ export default class AntiGravityHost {
     // Background
     ctx.fillStyle = '#090d16';
     ctx.fillRect(0, 0, width, height);
+
+    if (this.phase === 'MAIN_MENU') {
+      const players = Array.from(this.entities.values()).map((e) => ({
+        slot: e.slot,
+        emoteKey: e.slot,
+        nickname: e.nickname,
+        color: e.color,
+      }));
+      renderNeoArcadeTitleScreen(ctx, width, height, 'anti-gravity', {
+        animTime: this.animTime,
+        players,
+        emotes: this.emotes,
+      });
+      return;
+    }
 
     // Subtle grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';

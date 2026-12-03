@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const BOARD_THEMES = {
   neon: {
@@ -1436,112 +1437,20 @@ export default class LudoPartyHost {
     const { ctx, width, height } = this;
     this.renderBackdrop();
 
-    // Floating decorative dice / tokens
-    const floatColors = this.theme.seats.map((s) => s.color);
-    for (let i = 0; i < 8; i++) {
-      const fx = 110 + i * 150;
-      const fy = 120 + Math.sin(this.animTime * 1.5 + i * 1.1) * 28 + (i % 2) * 440;
-      ctx.globalAlpha = 0.16;
-      ctx.fillStyle = floatColors[i % 4];
-      ctx.beginPath();
-      ctx.arc(fx, fy, 34 + (i % 3) * 10, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // Center Title Banner
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    ctx.fillStyle = '#fbbf24';
-    ctx.beginPath();
-    ctx.roundRect(width / 2 - 120, 74, 240, 32, 16);
-    ctx.fill();
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '900 13px sans-serif';
-    ctx.fillText('COUCH PARTY EDITION', width / 2, 91);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 68px sans-serif';
-    ctx.fillText('🎲 LUDO PARTY', width / 2, 168);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 18px sans-serif';
-    ctx.fillText('Pilih menu langsung dari HP Player 1', width / 2, 218);
-
-    // 3 Console Menu Cards
-    const menuItems = [
-      { title: '▶  MAIN SEKARANG', sub: 'Atur warna Ludo, nama pemain, tema papan & mode', primary: true },
-      { title: '📜  ATURAN & CARA MAIN', sub: 'Panduan singkat lempar dadu, zona aman & tendang lawan', primary: false },
-      { title: '🏠  KEMBALI KE STORE GAME', sub: 'Pilih cartridge game lain di lobby utama', primary: false },
-    ];
-
-    menuItems.forEach((item, idx) => {
-      const y = 276 + idx * 96;
-      const w = 560;
-      const h = 78;
-      const x = width / 2 - w / 2;
-
-      ctx.fillStyle = item.primary ? 'rgba(251, 191, 36, 0.18)' : 'rgba(15, 23, 42, 0.78)';
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 20);
-      ctx.fill();
-
-      ctx.strokeStyle = item.primary ? '#fbbf24' : 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = item.primary ? 3 : 1.5;
-      ctx.stroke();
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = item.primary ? '#fde047' : '#ffffff';
-      ctx.font = '900 22px sans-serif';
-      ctx.fillText(item.title, x + 28, y + 30);
-
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '500 14px sans-serif';
-      ctx.fillText(item.sub, x + 28, y + 56);
+    const humans = Array.from(this.humans.values())
+      .sort((a, b) => a.slot - b.slot)
+      .map((h) => ({
+        slot: h.slot,
+        emoteKey: h.slot,
+        nickname: h.nickname,
+        color: this.theme.seats[h.seatIdx].color,
+      }));
+    renderNeoArcadeTitleScreen(ctx, width, height, 'ludo', {
+      animTime: this.animTime,
+      transparentBackdrop: true,
+      players: humans,
+      emotes: this.slotEmotes,
     });
-
-    // Bottom Connected Players Strip + Emotes
-    const humanList = Array.from(this.humans.values()).sort((a, b) => a.slot - b.slot);
-    const pillW = 240;
-    const gap = 18;
-    const totalW = humanList.length * pillW + Math.max(0, humanList.length - 1) * gap;
-    let startX = width / 2 - totalW / 2;
-
-    for (const h of humanList) {
-      const st = this.theme.seats[h.seatIdx];
-      const py = height - 92;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.beginPath();
-      ctx.roundRect(startX, py, pillW, 56, 16);
-      ctx.fill();
-      ctx.strokeStyle = st.color;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      ctx.fillStyle = st.color;
-      ctx.beginPath();
-      ctx.arc(startX + 28, py + 28, 14, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '800 16px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(h.nickname, startX + 52, py + 28);
-
-      const em = this.slotEmotes.get(h.slot);
-      if (em) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.roundRect(startX + pillW - 50, py - 20, 42, 32, 16);
-        ctx.fill();
-        ctx.font = '20px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(em.emoji, startX + pillW - 29, py - 3);
-      }
-
-      startX += pillW + gap;
-    }
   }
 
   renderRulesScreen() {

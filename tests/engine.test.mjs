@@ -12,7 +12,11 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const { MSG, ACTION } = await import(pathToFileURL(path.join(ROOT, 'src/shared/protocol.js')).href);
 const { RoomManager } = await import(pathToFileURL(path.join(ROOT, 'src/core/roomManager.js')).href);
 const { soundFx } = await import(pathToFileURL(path.join(ROOT, 'public/core/soundFx.js')).href);
+const { GAME_BRANDS, getGameLogoSvg, renderNeoArcadeTitleScreen } = await import(
+  pathToFileURL(path.join(ROOT, 'public/core/gameBranding.js')).href
+);
 
+const { default: AntiGravityHost } = await import(pathToFileURL(path.join(ROOT, 'public/games/anti-gravity/host.js')).href);
 const { default: LudoPartyHost } = await import(pathToFileURL(path.join(ROOT, 'public/games/ludo/host.js')).href);
 const { default: TurboKartHost } = await import(pathToFileURL(path.join(ROOT, 'public/games/turbo-kart/host.js')).href);
 const { default: HotPotatoHost } = await import(pathToFileURL(path.join(ROOT, 'public/games/hot-potato/host.js')).href);
@@ -69,6 +73,7 @@ function makeMockCanvas(w = 1280, h = 720) {
 function makeSpyEngineApi() {
   const calls = {
     reports: [],
+    states: [],
     tempos: [],
     engines: [],
     stopEngines: 0,
@@ -124,7 +129,9 @@ function makeSpyEngineApi() {
           calls.stopEngines += 1;
         },
       },
-      sendToPlayer() {},
+      sendToPlayer(slot, payload) {
+        calls.states.push({ slot, ...(payload && typeof payload === 'object' ? payload : {}) });
+      },
       getLeaderSlot() {
         return 0;
       },
@@ -318,6 +325,10 @@ test('All competitive party games report match results once on GAME_OVER and res
     const { canvas, ctx } = makeMockCanvas();
     const { api, calls } = makeSpyEngineApi();
     const hp = new HotPotatoHost(canvas, ctx, players, api);
+    assert.equal(hp.phase, 'MAIN_MENU');
+    hp.render();
+    hp.onPlayerAction(0, { kind: 'START_MATCH' });
+    assert.equal(hp.phase, 'PLAYING');
     hp.finishMatch(hp.players[0]);
     hp.finishMatch(hp.players[0]);
     assert.equal(calls.reports.length, 1);
@@ -331,6 +342,10 @@ test('All competitive party games report match results once on GAME_OVER and res
     const { canvas, ctx } = makeMockCanvas();
     const { api, calls } = makeSpyEngineApi();
     const rd = new ReactionDuelHost(canvas, ctx, players, api);
+    assert.equal(rd.phase, 'MAIN_MENU');
+    rd.render();
+    rd.onPlayerAction(0, { kind: 'START_MATCH' });
+    assert.notEqual(rd.phase, 'MAIN_MENU');
     rd.players[1].score = 500;
     rd.finishMatch();
     assert.equal(calls.reports.length, 1);
@@ -342,6 +357,10 @@ test('All competitive party games report match results once on GAME_OVER and res
     const { canvas, ctx } = makeMockCanvas();
     const { api, calls } = makeSpyEngineApi();
     const dg = new DrawGuessHost(canvas, ctx, players, api);
+    assert.equal(dg.phase, 'MAIN_MENU');
+    dg.render();
+    dg.onPlayerAction(0, { kind: 'START_MATCH' });
+    assert.equal(dg.phase, 'DRAWING');
     dg.onPlayerAction(0, { kind: 'DRAW_STROKE', x0: 0.1, y0: 0.1, x1: 0.5, y1: 0.5, color: '#22d3ee', size: 6 });
     assert.equal(dg.strokes.length, 1);
     dg.submitGuess(1, dg.secretWord);
@@ -359,6 +378,10 @@ test('All competitive party games report match results once on GAME_OVER and res
     const { canvas, ctx } = makeMockCanvas();
     const { api, calls } = makeSpyEngineApi();
     const tc = new TriviaChaosHost(canvas, ctx, players, api);
+    assert.equal(tc.phase, 'MAIN_MENU');
+    tc.render();
+    tc.onPlayerAction(0, { kind: 'START_MATCH' });
+    assert.equal(tc.phase, 'QUESTION');
     tc.onPlayerAction(0, { kind: 'ANSWER', choice: tc.question.ans });
     assert.ok(tc.players[0].score > 0);
     tc.finishMatch();
@@ -374,6 +397,10 @@ test('All competitive party games report match results once on GAME_OVER and res
     const { canvas, ctx } = makeMockCanvas();
     const { api, calls } = makeSpyEngineApi();
     const bs = new BumperSoccerHost(canvas, ctx, players, api);
+    assert.equal(bs.phase, 'MAIN_MENU');
+    bs.render();
+    bs.onPlayerAction(0, { kind: 'START_MATCH' });
+    assert.equal(bs.phase, 'PLAYING');
     bs.scoreGoal(0);
     assert.equal(bs.scores[0], 1);
     bs.finishMatch();
@@ -383,6 +410,49 @@ test('All competitive party games report match results once on GAME_OVER and res
     bs.finishMatch();
     assert.equal(calls.reports.length, 2);
   }
+});
+
+test('All 8 games expose 3D Glossy SVG badges and render Opsi B Neo-Arcade MAIN_MENU screens', () => {
+  const expectedIds = [
+    'turbo-kart',
+    'ludo',
+    'anti-gravity',
+    'hot-potato',
+    'reaction-duel',
+    'draw-guess',
+    'trivia-chaos',
+    'bumper-soccer',
+  ];
+
+  const { canvas, ctx } = makeMockCanvas();
+  const players = [
+    { slot: 0, name: 'P1', color: '#ef4444' },
+    { slot: 1, name: 'P2', color: '#3b82f6' },
+  ];
+
+  for (const gameId of expectedIds) {
+    const brand = GAME_BRANDS[gameId];
+    assert.ok(brand, `Missing brand for ${gameId}`);
+    assert.equal(brand.cards.length, 3);
+    const svg = getGameLogoSvg(gameId);
+    assert.ok(svg.includes('<svg') && svg.includes('<circle'), `Invalid SVG logo for ${gameId}`);
+    renderNeoArcadeTitleScreen(ctx, canvas.width, canvas.height, gameId, {
+      players,
+      connectedCount: players.length,
+      nowMs: 1200,
+    });
+  }
+
+  const { api, calls } = makeSpyEngineApi();
+  const ag = new AntiGravityHost(canvas, ctx, players, api);
+  assert.equal(ag.phase, 'MAIN_MENU');
+  ag.render();
+  ag.onPlayerAction(0, { kind: 'START_MATCH' });
+  assert.equal(ag.phase, 'PLAYING');
+  ag.update(0.016);
+  ag.render();
+  assert.ok(calls.states.some((s) => s.phase === 'MAIN_MENU'));
+  assert.ok(calls.states.some((s) => s.phase === 'PLAYING'));
 });
 
 test('Live server serves 8 games, PWA manifest, and supports WS reconnect/transfer/kick E2E', async () => {
@@ -413,6 +483,10 @@ test('Live server serves 8 games, PWA manifest, and supports WS reconnect/transf
     assert.equal(manifestRes.status, 200);
     const manifestJson = await manifestRes.json();
     assert.equal(manifestJson.display, 'standalone');
+
+    const logoRes = await fetch(`http://127.0.0.1:${PORT}/assets/qubalabs_logo.png`);
+    assert.equal(logoRes.status, 200);
+    assert.ok((logoRes.headers.get('content-type') || '').includes('image/png'));
 
     const connectWs = () =>
       new Promise((resolve) => {

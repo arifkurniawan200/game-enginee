@@ -1,4 +1,5 @@
 import { ACTION } from '/shared/protocol.js';
+import { renderNeoArcadeTitleScreen } from '/core/gameBranding.js';
 
 const SEAT_COLORS = ['#22d3ee', '#f43f5e', '#a3e635', '#facc15', '#e879f9', '#fb923c', '#38bdf8', '#34d399'];
 
@@ -20,7 +21,7 @@ export default class ReactionDuelHost {
     this.players = [];
     this.round = 1;
     this.maxRounds = 5;
-    this.phase = 'WAIT_RED'; // WAIT_RED | FAKEOUT | GO_GREEN | ROUND_END | GAME_OVER
+    this.phase = 'MAIN_MENU'; // MAIN_MENU | WAIT_RED | FAKEOUT | GO_GREEN | ROUND_END | GAME_OVER
     this.stateTimer = 2.0;
     this.fakeInfo = FAKE_PROMPTS[0];
     this.greenElapsed = 0;
@@ -31,7 +32,7 @@ export default class ReactionDuelHost {
     this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
-    this.startRound(1);
+    this.syncAllPhones();
   }
 
   getLeaderSlot() {
@@ -151,6 +152,10 @@ export default class ReactionDuelHost {
 
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
+    if (this.phase === 'MAIN_MENU' && actionCode === ACTION.ACTION && playerSlot === this.getLeaderSlot()) {
+      this.startRound(1);
+      return;
+    }
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
       this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
@@ -165,6 +170,10 @@ export default class ReactionDuelHost {
   }
 
   onPlayerAction(playerSlot, payload) {
+    if (payload?.kind === 'START_MATCH' && this.phase === 'MAIN_MENU' && playerSlot === this.getLeaderSlot()) {
+      this.startRound(1);
+      return;
+    }
     if (payload?.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
       this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
@@ -191,7 +200,7 @@ export default class ReactionDuelHost {
       if (em.timer <= 0) this.emotes.delete(idx);
     }
 
-    if (this.phase === 'GAME_OVER') return;
+    if (this.phase === 'MAIN_MENU' || this.phase === 'GAME_OVER') return;
 
     if (this.phase === 'WAIT_RED') {
       this.stateTimer -= dt;
@@ -298,6 +307,20 @@ export default class ReactionDuelHost {
 
   render() {
     const { ctx, width, height } = this;
+    if (this.phase === 'MAIN_MENU') {
+      renderNeoArcadeTitleScreen(ctx, width, height, 'reaction-duel', {
+        animTime: this.animTime,
+        players: this.players.map((p) => ({
+          slot: p.slot,
+          emoteKey: p.idx,
+          nickname: p.nickname,
+          color: p.color,
+        })),
+        emotes: this.emotes,
+      });
+      return;
+    }
+
     ctx.fillStyle = '#070b14';
     ctx.fillRect(0, 0, width, height);
 
