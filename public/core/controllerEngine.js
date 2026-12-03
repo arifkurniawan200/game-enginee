@@ -1788,34 +1788,66 @@ function renderKartPad() {
 
       const rules = state.rules || {};
 
-      // Quick Race track picker OR Tournament rounds + track order
+      const trackList =
+        Array.isArray(state.tracks) && state.tracks.length > 0
+          ? state.tracks
+          : [
+              { id: 'metro', name: '🏙️ Metro Grand Prix', lengthLabel: '1.25 km' },
+              { id: 'sunset', name: '🌴 Sunset Archipelago', lengthLabel: '1.36 km' },
+              { id: 'cyber', name: '🌋 Cyber Neon Canyon', lengthLabel: '1.51 km' },
+              { id: 'alpine', name: '❄️ Alpine Snow Peak', lengthLabel: '1.41 km' },
+              { id: 'sakura', name: '🌸 Sakura Temple', lengthLabel: '1.44 km' },
+              { id: 'rainbow', name: '🌈 Cosmic Rainbow', lengthLabel: '1.49 km' },
+            ];
+
+      const buildTrackGrid = (captionText) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'space-y-1.5';
+        if (captionText) {
+          const cap = document.createElement('span');
+          cap.className = 'block text-[10px] font-bold uppercase tracking-wider text-slate-300';
+          cap.textContent = captionText;
+          wrap.appendChild(cap);
+        }
+        const trackRow = document.createElement('div');
+        trackRow.className = 'grid grid-cols-2 gap-1.5';
+        for (const tr of trackList) {
+          const on = rules.trackId === tr.id;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `px-2.5 py-2 rounded-xl border text-left transition flex items-center justify-between gap-1 ${
+            on
+              ? 'bg-amber-400 text-slate-950 border-amber-200 shadow'
+              : 'bg-white/5 text-slate-200 border-white/15 active:scale-95'
+          }`;
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-[11px] font-black truncate';
+          nameSpan.textContent = tr.name;
+          const lenSpan = document.createElement('span');
+          lenSpan.className = `text-[9px] font-bold shrink-0 px-1.5 py-0.5 rounded-full ${
+            on ? 'bg-slate-950/20 text-slate-950' : 'bg-white/10 text-cyan-300'
+          }`;
+          lenSpan.textContent = tr.lengthLabel || '';
+          b.append(nameSpan, lenSpan);
+          b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            navigator.vibrate?.(10);
+            sendPlayerAction({ kind: 'SET_RULE', key: 'trackId', value: tr.id });
+          });
+          trackRow.appendChild(b);
+        }
+        wrap.appendChild(trackRow);
+        return wrap;
+      };
+
+      // Quick Race track picker OR Tournament rounds + track order + starting track
       if (isBumper) {
         const note = document.createElement('p');
         note.className = 'text-[11px] text-rose-200 bg-rose-500/10 border border-rose-400/30 rounded-xl px-3 py-2';
         note.textContent = 'Arena lingkaran Sumo 3D! Tabrak lawan keluar arena hingga tersisa 1 pemenang.';
         rBox.appendChild(note);
       } else if (!isTourney) {
-        const trackRow = document.createElement('div');
-        trackRow.className = 'grid grid-cols-3 gap-1.5';
-        for (const tr of [
-          { id: 'metro', label: '🏙️ Metro' },
-          { id: 'sunset', label: '🌴 Sunset' },
-          { id: 'cyber', label: '🌋 Cyber' },
-        ]) {
-          const on = rules.trackId === tr.id;
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = `py-2 rounded-xl text-xs font-black border ${
-            on ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-white/5 text-slate-200 border-white/15'
-          }`;
-          b.textContent = tr.label;
-          b.addEventListener('pointerdown', (e) => {
-            e.preventDefault();
-            sendPlayerAction({ kind: 'SET_RULE', key: 'trackId', value: tr.id });
-          });
-          trackRow.appendChild(b);
-        }
-        rBox.appendChild(trackRow);
+        rBox.appendChild(buildTrackGrid('🏁 Pilih Sirkuit 3D (6 Lintasan Panjang)'));
       } else {
         const tRow = document.createElement('div');
         tRow.className = 'grid grid-cols-2 gap-1.5';
@@ -1826,7 +1858,7 @@ function renderKartPad() {
         roundsBtn.textContent = `Ronde: ${rules.rounds || 3} Seri`;
         roundsBtn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
-          const next = rules.rounds === 3 ? 4 : rules.rounds === 4 ? 5 : 3;
+          const next = rules.rounds === 3 ? 4 : rules.rounds === 4 ? 5 : rules.rounds === 5 ? 6 : 3;
           sendPlayerAction({ kind: 'SET_RULE', key: 'rounds', value: next });
         });
 
@@ -1845,6 +1877,9 @@ function renderKartPad() {
 
         tRow.append(roundsBtn, orderBtn);
         rBox.appendChild(tRow);
+        if (rules.trackOrder !== 'random') {
+          rBox.appendChild(buildTrackGrid('🏁 Sirkuit Pembuka Seri'));
+        }
       }
 
       // Common Rules Grid: CC, AI Bots (+ Laps/Item if not Bumper Arena)

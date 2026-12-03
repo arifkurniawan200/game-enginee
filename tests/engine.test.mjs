@@ -213,7 +213,7 @@ test('soundFx headless BGM, engine, horn, roulette, and trivia chimes do not thr
   assert.equal(soundFx.toggleMute(), false);
 });
 
-test('Turbo Kart 3D supports Pipe-Frame/Speedster/Drifter variants, coins, roulette, horn, and podium', () => {
+test('Turbo Kart 3D supports 6 longer circuits, kart variants, coins, roulette, horn, and podium', () => {
   const players = [
     { slot: 0, nickname: 'P1', color: '#22d3ee' },
     { slot: 1, nickname: 'P2', color: '#f43f5e' },
@@ -231,9 +231,19 @@ test('Turbo Kart 3D supports Pipe-Frame/Speedster/Drifter variants, coins, roule
     assert.equal(mesh.userData.wheels.length, 4);
   }
 
+  // Verify all 6 longer circuits load cleanly (>= 1000 units)
+  kart.onPlayerAction(0, { kind: 'MENU_SELECT', target: 'QUICK_RACE' });
+  for (const tid of ['metro', 'sunset', 'cyber', 'alpine', 'sakura', 'rainbow']) {
+    kart.onPlayerAction(0, { kind: 'SET_RULE', key: 'trackId', value: tid });
+    assert.equal(kart.activeTrackId, tid);
+    assert.equal(kart.trackSamples.length, 360);
+    assert.ok(kart.trackLength >= 1000, `${tid} length should be >= 1000`);
+  }
+
   kart.startNewSeries();
   kart.screen = 'RACING';
-  assert.equal(kart.coins.length, 15);
+  assert.equal(kart.coins.length, 21);
+  assert.equal(kart.itemBoxes.length, 18);
 
   const r0 = kart.racers[0];
   r0.lap = kart.rules.laps - 1;
@@ -264,6 +274,7 @@ test('Turbo Kart 3D supports Pipe-Frame/Speedster/Drifter variants, coins, roule
   kart.update(0.1);
   assert.equal(r0.item.id, 'mushroom');
 
+  kart.renderGarageHud();
   kart.renderRaceHud();
   kart.finishCurrentRound();
   assert.equal(kart.screen, 'GAME_OVER');
