@@ -28,6 +28,7 @@ export default class ReactionDuelHost {
     this.confetti = [];
     this.emotes = new Map();
     this.ticker = 'Jangan tekan sampai lampu HIJAU menyala!';
+    this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
     this.startRound(1);
@@ -151,6 +152,7 @@ export default class ReactionDuelHost {
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
+      this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
       this.confetti = [];
       this.startRound(1);
@@ -164,6 +166,7 @@ export default class ReactionDuelHost {
 
   onPlayerAction(playerSlot, payload) {
     if (payload?.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
+      this._reportedMatchResult = false;
       this.players.forEach((p) => (p.score = 0));
       this.confetti = [];
       this.startRound(1);
@@ -248,6 +251,12 @@ export default class ReactionDuelHost {
     const winner = sorted[0];
     this.ticker = `🏆 ${winner?.nickname || 'Juara'} MENANG ADU REFLEKS!`;
     this.engineApi?.sfx?.victory?.();
+    if (!this._reportedMatchResult) {
+      this._reportedMatchResult = true;
+      this.engineApi?.reportMatchResult?.(
+        sorted.filter((p) => !p.isBot && Number.isInteger(p.slot)).map((p) => ({ slot: p.slot }))
+      );
+    }
     const cols = ['#fbbf24', '#22d3ee', '#f43f5e', '#a3e635', '#e879f9', '#ffffff'];
     this.confetti = Array.from({ length: 70 }, () => ({
       x: Math.random() * this.width,

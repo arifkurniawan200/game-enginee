@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { MAX_PLAYERS_PER_ROOM, ROOM_ID_LENGTH } from '../config.js';
 import { EMOTES, MSG, encodeHostEmote, encodeHostInput } from '../shared/protocol.js';
 
@@ -22,8 +23,9 @@ const PLAYER_COLORS = [
 ];
 
 export class RoomManager {
-  constructor(gameRegistry) {
+  constructor(gameRegistry, { graceMs = 20000 } = {}) {
     this.gameRegistry = gameRegistry;
+    this.graceMs = graceMs;
     this.rooms = new Map();
     this.socketMeta = new WeakMap();
   }
@@ -64,7 +66,7 @@ export class RoomManager {
     const room = {
       id: roomId,
       hostWs,
-      players: new Map(), // slot -> { slot, id, nickname, color, ws, state: {} }
+      players: new Map(), // slot -> { slot, id, nickname, color, ws, state, reconnectToken, disconnected, graceTimer, lastState }
       leaderSlot: null,
       selectedGameId: defaultGameId,
       phase: 'LOBBY', // 'LOBBY' | 'PLAYING'
@@ -85,7 +87,7 @@ export class RoomManager {
     return room;
   }
 
-  joinRoom(playerWs, roomIdRaw, nicknameRaw) {
+  joinRoom(playerWs, roomIdRaw, nicknameRaw, reconnectTokenRaw = null) {
     const roomId = String(roomIdRaw || '').trim().toUpperCase();
     const nickname = String(nicknameRaw || '').trim().slice(0, 16) || 'Player';
     const room = this.rooms.get(roomId);
@@ -93,6 +95,55 @@ export class RoomManager {
     if (!room) {
       this.sendJson(playerWs, { type: MSG.JOIN_ERROR, error: 'Room tidak ditemukan.' });
       return;
+    }
+
+    const games = this.gameRegistry.listManifests();
+    const game = this.gameRegistry.get(room.selectedGameId);
+
+    // Check if returning player matches an existing reconnectToken in this room
+    if (reconnectTokenRaw) {
+      const existing = Array.from(room.players.values()).find(
+        (p) => p.reconnectToken === reconnectTokenRaw
+      );
+      if (existing) {
+        if (existing.graceTimer) {
+          clearTimeout(existing.graceTimer);
+          existing.graceTimer = null;
+        }
+        existing.disconnected = false;
+        existing.ws = playerWs;
+        this.socketMeta.set(playerWs, { role: 'player', roomId, slot: existing.slot });
+
+        const isLeader = existing.slot === room.leaderSlot;
+        this.sendJson(playerWs, {
+          type: MSG.JOIN_OK,
+          roomId,
+          reconnectToken: existing.reconnectToken,
+          player: {
+            slot: existing.slot,
+            id: existing.id,
+            nickname: existing.nickname,
+            color: existing.color,
+            isLeader,
+          },
+          phase: room.phase,
+          game: game?.manifest || null,
+          games,
+          lastHostState: room.phase === 'PLAYING' ? existing.lastState : null,
+        });
+
+        this.sendJson(room.hostWs, {
+          type: MSG.PLAYER_RECONNECTED,
+          player: {
+            slot: existing.slot,
+            id: existing.id,
+            nickname: existing.nickname,
+            color: existing.color,
+            isLeader,
+          },
+        });
+        return;
+      }
     }
 
     if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
@@ -121,17 +172,19 @@ export class RoomManager {
       color: PLAYER_COLORS[slot % PLAYER_COLORS.length],
       ws: playerWs,
       state: {},
+      reconnectToken: crypto.randomUUID(),
+      disconnected: false,
+      graceTimer: null,
+      lastState: null,
     };
 
     room.players.set(slot, player);
     this.socketMeta.set(playerWs, { role: 'player', roomId, slot });
 
-    const games = this.gameRegistry.listManifests();
-    const game = this.gameRegistry.get(room.selectedGameId);
-
     this.sendJson(playerWs, {
       type: MSG.JOIN_OK,
       roomId,
+      reconnectToken: player.reconnectToken,
       player: {
         slot: player.slot,
         id: player.id,
@@ -184,6 +237,7 @@ export class RoomManager {
     room.phase = 'PLAYING';
     for (const p of room.players.values()) {
       p.state = {};
+      p.lastState = null;
     }
 
     if (typeof game.serverHooks.onGameStart === 'function') {
@@ -218,6 +272,7 @@ export class RoomManager {
     const payload = { type: MSG.LOBBY_STATE, phase: 'LOBBY' };
     this.sendJson(room.hostWs, payload);
     for (const p of room.players.values()) {
+      p.lastState = null;
       this.sendJson(p.ws, payload);
     }
   }
@@ -230,6 +285,9 @@ export class RoomManager {
 
     const player = room.players.get(msg.targetSlot);
     if (!player) return;
+
+    player.lastState = msg.state || {};
+    if (player.disconnected) return;
 
     this.sendJson(player.ws, {
       type: MSG.HOST_STATE,
@@ -308,6 +366,35 @@ export class RoomManager {
     }
   }
 
+  finalizePlayerLeave(room, slot) {
+    const player = room.players.get(slot);
+    if (!player) return;
+    if (player.graceTimer) {
+      clearTimeout(player.graceTimer);
+      player.graceTimer = null;
+    }
+    room.players.delete(slot);
+
+    // Promote next connected player to leader if current leader left
+    if (room.leaderSlot === slot) {
+      const nextLeader =
+        Array.from(room.players.values())
+          .filter((p) => !p.disconnected)
+          .sort((a, b) => a.slot - b.slot)[0] ||
+        Array.from(room.players.values()).sort((a, b) => a.slot - b.slot)[0];
+      room.leaderSlot = nextLeader ? nextLeader.slot : null;
+      if (nextLeader) {
+        this.sendJson(nextLeader.ws, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
+        this.sendJson(room.hostWs, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
+      }
+    }
+
+    this.sendJson(room.hostWs, {
+      type: MSG.PLAYER_LEFT,
+      player: { slot: player.slot, id: player.id, nickname: player.nickname },
+    });
+  }
+
   handleDisconnect(ws) {
     const meta = this.socketMeta.get(ws);
     if (!meta) return;
@@ -317,30 +404,37 @@ export class RoomManager {
 
     if (meta.role === 'host') {
       for (const p of room.players.values()) {
+        if (p.graceTimer) {
+          clearTimeout(p.graceTimer);
+          p.graceTimer = null;
+        }
         this.sendJson(p.ws, { type: MSG.HOST_DISCONNECTED });
       }
       this.rooms.delete(meta.roomId);
       console.log(`[RoomManager] Room ${meta.roomId} closed (host disconnected).`);
     } else if (meta.role === 'player') {
       const player = room.players.get(meta.slot);
-      if (player) {
-        room.players.delete(meta.slot);
+      if (!player || player.ws !== ws) return;
 
-        // Promote next connected player to leader if current leader left
-        if (room.leaderSlot === meta.slot) {
-          const nextLeader = Array.from(room.players.values()).sort((a, b) => a.slot - b.slot)[0];
-          room.leaderSlot = nextLeader ? nextLeader.slot : null;
-          if (nextLeader) {
-            this.sendJson(nextLeader.ws, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
-            this.sendJson(room.hostWs, { type: MSG.LEADER_CHANGED, leaderSlot: nextLeader.slot });
-          }
-        }
+      player.disconnected = true;
+      player.ws = null;
 
-        this.sendJson(room.hostWs, {
-          type: MSG.PLAYER_LEFT,
-          player: { slot: player.slot, id: player.id, nickname: player.nickname },
-        });
+      this.sendJson(room.hostWs, {
+        type: MSG.PLAYER_OFFLINE,
+        slot: player.slot,
+        player: { slot: player.slot, id: player.id, nickname: player.nickname },
+      });
+
+      if (this.graceMs <= 0) {
+        this.finalizePlayerLeave(room, meta.slot);
+        return;
       }
+
+      player.graceTimer = setTimeout(() => {
+        if (!this.rooms.has(meta.roomId)) return;
+        this.finalizePlayerLeave(room, meta.slot);
+      }, this.graceMs);
     }
   }
 }
+

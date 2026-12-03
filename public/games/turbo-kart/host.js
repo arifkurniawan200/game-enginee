@@ -274,6 +274,8 @@ export default class TurboKart3DHost {
     this.shockwaveFlash = 0;
     this.confetti = [];
     this.ticker = '';
+    this.finalLapTempoSet = false;
+    this._reportedMatchResult = false;
 
     // Emotes & Reaction prompts
     this.slotEmotes = new Map();
@@ -1677,6 +1679,10 @@ export default class TurboKart3DHost {
     this.lastCountdownStep = 4;
     this.raceTime = 0;
     this.finishGraceTimer = 0;
+    this.finalLapTempoSet = false;
+    this._reportedMatchResult = false;
+    this.engineApi?.sfx?.stopEngine?.();
+    this.engineApi?.sfx?.setBgmTempo?.(1.0);
     this.ticker = isBumper
       ? '🥊 BUMPER ARENA — Dorong lawan keluar arena!'
       : `${trackDef.name} — Bersiap di garis start!`;
@@ -1928,8 +1934,17 @@ export default class TurboKart3DHost {
 
     const hasMoreRounds = this.raceMode === 'tournament' && this.currentRoundIdx + 1 < this.tourneySchedule.length;
     this.screen = hasMoreRounds ? 'ROUND_STANDINGS' : 'GAME_OVER';
+    this.engineApi?.sfx?.stopEngine?.();
+    this.engineApi?.sfx?.setBgmTempo?.(1.0);
     if (this.screen === 'GAME_OVER') {
       this.engineApi?.sfx?.victory?.();
+      if (!this._reportedMatchResult) {
+        this._reportedMatchResult = true;
+        const standings = this.getFinalStandings();
+        this.engineApi?.reportMatchResult?.(
+          standings.filter((r) => !r.isBot && Number.isInteger(r.humanSlot)).map((r) => ({ slot: r.humanSlot }))
+        );
+      }
       this.spawnConfetti();
     } else {
       this.engineApi?.sfx?.powerup?.();
@@ -2085,6 +2100,12 @@ export default class TurboKart3DHost {
       if (alive[0]) alive[0].progress = 9999;
       this.finishCurrentRound();
       return;
+    }
+
+    const activeHumans = alive.filter((r) => !r.isBot);
+    if (activeHumans.length > 0) {
+      const avgSpeed = activeHumans.reduce((acc, r) => acc + Math.abs(r.speed || 0), 0) / activeHumans.length;
+      this.engineApi?.sfx?.updateEngine?.(Math.min(1.25, avgSpeed / (52 * ccMult)));
     }
 
     this.hudSyncAccum += dt;
@@ -2400,6 +2421,10 @@ export default class TurboKart3DHost {
           this.engineApi?.sfx?.powerup?.();
           if (r.lap === this.rules.laps) {
             this.ticker = `🔥 FINAL LAP untuk ${r.nickname}!`;
+            if (!this.finalLapTempoSet) {
+              this.finalLapTempoSet = true;
+              this.engineApi?.sfx?.setBgmTempo?.(1.16);
+            }
           }
         }
       }
@@ -2577,6 +2602,11 @@ export default class TurboKart3DHost {
     if (allActiveDone || allHumansDone || this.finishGraceTimer >= 10) {
       this.finishCurrentRound();
       return;
+    }
+
+    if (activeHumans.length > 0) {
+      const avgSpeed = activeHumans.reduce((acc, r) => acc + Math.abs(r.speed || 0), 0) / activeHumans.length;
+      this.engineApi?.sfx?.updateEngine?.(Math.min(1.25, avgSpeed / (65 * ccMult)));
     }
 
     // Throttled HUD sync to phones (4x per second)
@@ -3490,6 +3520,8 @@ export default class TurboKart3DHost {
   }
 
   destroy() {
+    this.engineApi?.sfx?.stopEngine?.();
+    this.engineApi?.sfx?.setBgmTempo?.(1.0);
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;

@@ -451,6 +451,7 @@ export default class LudoPartyHost {
     this.validMoves = [];
     this.movingAnim = null;
     this.winnerSeat = null;
+    this._reportedMatchResult = false;
     this.ticker = `${this.seats[this.turnSeat].nickname} memulai permainan!`;
 
     this.syncAllPhones();
@@ -1081,6 +1082,19 @@ export default class LudoPartyHost {
       this.phase = 'GAME_OVER';
       this.ticker = `🏆 ${seat.nickname} MENANG!`;
       this.engineApi?.sfx?.victory?.();
+      if (!this._reportedMatchResult) {
+        this._reportedMatchResult = true;
+        const standings = this.seats
+          .filter((s) => s.active)
+          .sort((a, b) => {
+            const finA = a.tokens.filter((t) => t === 56).length;
+            const finB = b.tokens.filter((t) => t === 56).length;
+            return finB - finA || b.score - a.score;
+          })
+          .filter((s) => Number.isInteger(s.humanSlot))
+          .map((s) => ({ slot: s.humanSlot }));
+        this.engineApi?.reportMatchResult?.(standings);
+      }
       this.spawnConfetti();
       this.syncAllPhones(vibrateMap);
       return;

@@ -194,7 +194,7 @@ async function bootstrap() {
           roomManager.createRoom(ws, clientBaseUrl);
           break;
         case MSG.JOIN_ROOM:
-          roomManager.joinRoom(ws, msg.roomId, msg.nickname);
+          roomManager.joinRoom(ws, msg.roomId, msg.nickname, msg.reconnectToken);
           break;
         case MSG.SELECT_GAME:
           roomManager.selectGame(ws, msg.gameId);

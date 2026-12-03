@@ -25,6 +25,7 @@ export default class HotPotatoHost {
     this.emotes = new Map();
     this.ticker = 'Oper bom secepat mungkin!';
     this.winner = null;
+    this._reportedMatchResult = false;
 
     this.setupRoster(initialPlayers);
     this.startNewRound();
@@ -126,6 +127,19 @@ export default class HotPotatoHost {
     this.phase = 'GAME_OVER';
     this.ticker = `🏆 ${winner?.nickname || 'Juara'} bertahan paling akhir!`;
     this.engineApi?.sfx?.victory?.();
+    if (!this._reportedMatchResult) {
+      this._reportedMatchResult = true;
+      const standings = [...this.players]
+        .sort((a, b) => {
+          if (a === winner) return -1;
+          if (b === winner) return 1;
+          if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+          return b.lives - a.lives || b.passes - a.passes;
+        })
+        .filter((p) => !p.isBot && Number.isInteger(p.slot))
+        .map((p) => ({ slot: p.slot }));
+      this.engineApi?.reportMatchResult?.(standings);
+    }
     const cols = ['#fbbf24', '#22d3ee', '#f43f5e', '#a3e635', '#e879f9', '#ffffff'];
     this.confetti = Array.from({ length: 70 }, () => ({
       x: Math.random() * this.width,
@@ -187,6 +201,7 @@ export default class HotPotatoHost {
   onInput(playerSlot, actionCode, pressed) {
     if (!pressed) return;
     if (this.phase === 'GAME_OVER' && actionCode === ACTION.REMATCH && playerSlot === this.getLeaderSlot()) {
+      this._reportedMatchResult = false;
       this.players.forEach((p) => {
         p.lives = 3;
         p.eliminated = false;
@@ -209,6 +224,7 @@ export default class HotPotatoHost {
       const p = this.players.find((x) => x.slot === playerSlot);
       if (p) this.passBomb(p.idx, Number(payload.targetIdx));
     } else if (payload.kind === 'REMATCH' && playerSlot === this.getLeaderSlot()) {
+      this._reportedMatchResult = false;
       this.players.forEach((p) => {
         p.lives = 3;
         p.eliminated = false;

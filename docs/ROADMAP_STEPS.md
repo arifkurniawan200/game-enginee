@@ -62,7 +62,8 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
 - [x] **Step 16 — Fase 4: 2 Game Party Baru Hingga 8 Pemain (`hot-potato` & `reaction-duel`)**
   - Tambah **💣 Oper Bom (`games/hot-potato/`, `public/games/hot-potato/host.js`)**: arena melingkar 2–8 HP (plus auto-bot jika solo), lempar bom ke teman mana saja atau tap cepat sebelah sebelum sumbu meledak!
   - Tambah **⚡ Adu Refleks (`games/reaction-duel/`, `public/games/reaction-duel/host.js`)**: 5 ronde adu cepat hingga 8 HP lengkap dengan lampu tipuan (*fakeout*), penalti *false start*, dan skor milidetik
-
-
-
-
+- [x] **Step 17 — Auto-Reconnect HP, Party Trophy Board, Chiptune BGM + Engine RPM, & Keyboard Host Controls**
+  - **Auto-Reconnect HP 20 Detik (`src/shared/protocol.js`, `src/core/roomManager.js`, `src/core/server.js`, `public/core/controllerEngine.js`)**: *grace period* 20 detik dengan `reconnectToken` (`sessionStorage`), *auto-restore* `lastHostState` saat HP refresh/putus sementara, memori *nickname* (`localStorage`), **Screen Wake Lock API**, serta indikator `Reconnecting...` di lobby TV
+  - **Party Trophy Board (`public/host.html`, `public/core/hostEngine.js`)**: klasemen poin & piala lintas game (`🏆` & `PTS`, +100/#1, +60/#2, +40/#3, +20/#4+) lengkap dengan *banner* **👑 Raja Pesta** di lobby TV, terhubung ke `GAME_OVER` di `ludo`, `turbo-kart`, `hot-potato`, & `reaction-duel`
+  - **Arcade Chiptune BGM & Dynamic Kart Engine RPM (`public/core/soundFx.js`, `public/core/hostEngine.js`, `public/games/turbo-kart/host.js`)**: musik latar sintesis *looping* (`lobby` / `party` / `race`), percepatan tempo `1.16×` di **Final Lap**, dan suara mesin kart dinamis mengikuti kecepatan pembalap
+  - **Keyboard Host Test Controls (`public/core/hostEngine.js`, `public/host.html`)**: kendali P1 langsung dari keyboard TV/laptop (`A/D` atau Panah, `Shift` = Jump/Drift, `Space/Enter` = Action, `1–4` = Bidak Ludo, `R` = Rematch)

@@ -36,21 +36,87 @@ const dynamicPad = document.getElementById('dynamic-pad');
 const dpadContainer = document.getElementById('dpad-container');
 const actionsContainer = document.getElementById('actions-container');
 
-// Pre-fill room code from URL (?room=XXXX)
+const NICKNAME_STORAGE_KEY = 'pge_nickname';
+const SESSION_STORAGE_KEY = 'pge_session_v1';
+
+// Pre-fill room code from URL (?room=XXXX) & remembered nickname
 const params = new URLSearchParams(location.search);
-if (params.get('room')) {
-  roomInput.value = params.get('room').toUpperCase().slice(0, 4);
+const urlRoomCode = (params.get('room') || '').toUpperCase().slice(0, 4);
+if (urlRoomCode) {
+  roomInput.value = urlRoomCode;
+}
+try {
+  const savedNick = localStorage.getItem(NICKNAME_STORAGE_KEY);
+  if (savedNick && !nicknameInput.value) {
+    nicknameInput.value = savedNick;
+  }
+} catch {}
+
+function loadSavedSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.roomId && parsed.reconnectToken) return parsed;
+  } catch {}
+  return null;
+}
+
+function saveSession(data) {
+  try {
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(data));
+  } catch {}
+}
+
+function clearSavedSession() {
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {}
+}
+
+const savedSession = loadSavedSession();
+let joinedRoomId = savedSession && (!urlRoomCode || urlRoomCode === savedSession.roomId) ? savedSession.roomId : null;
+let reconnectToken = joinedRoomId ? savedSession.reconnectToken : null;
+if (joinedRoomId) {
+  roomInput.value = joinedRoomId;
+  if (savedSession.nickname) nicknameInput.value = savedSession.nickname;
+}
+
+const reconnectBanner = document.createElement('div');
+reconnectBanner.id = 'reconnect-banner';
+reconnectBanner.className =
+  'hidden fixed top-2 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-amber-500 text-slate-950 font-black text-xs shadow-xl border border-amber-200 flex items-center gap-2 whitespace-nowrap';
+reconnectBanner.textContent = '📡 Koneksi terputus — menyambung ulang...';
+document.body.appendChild(reconnectBanner);
+
+let wakeLock = null;
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener?.('release', () => {
+      wakeLock = null;
+    });
+  } catch {}
+}
+
+function releaseWakeLock() {
+  if (wakeLock) {
+    wakeLock.release?.().catch(() => {});
+    wakeLock = null;
+  }
 }
 
 const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-const ws = new WebSocket(`${wsProtocol}//${location.host}`);
-ws.binaryType = 'arraybuffer';
+let ws = null;
+let reconnectTimer = null;
+let isAutoReconnecting = false;
 
 let myPlayer = null;
 let currentGame = null;
 let availableGames = [];
 let ludoState = { phase: 'WAIT', message: 'Memuat permainan...' };
-let draftNickname = '';
+let draftNickname = savedSession?.nickname || '';
 let dismissedReactionId = null;
 let reactionHideTimeout = null;
 const cooldownUntil = new Map();
@@ -64,7 +130,7 @@ function showScreen(screen) {
 }
 
 function sendJson(payload) {
-  if (ws.readyState === WebSocket.OPEN) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
 }
@@ -2241,34 +2307,74 @@ function renderControllerLayout(game) {
 joinForm.addEventListener('submit', (e) => {
   e.preventDefault();
   joinError.classList.add('hidden');
-  sendJson({
-    type: MSG.JOIN_ROOM,
-    roomId: roomInput.value.trim().toUpperCase(),
-    nickname: nicknameInput.value.trim(),
-  });
+  const roomId = roomInput.value.trim().toUpperCase();
+  const nickname = nicknameInput.value.trim();
+  joinedRoomId = roomId;
+  draftNickname = nickname;
+  try {
+    if (nickname) localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
+  } catch {}
+  if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+    connectWs();
+    return;
+  }
+  if (ws.readyState === WebSocket.OPEN) {
+    isAutoReconnecting = false;
+    sendJson({
+      type: MSG.JOIN_ROOM,
+      roomId,
+      nickname,
+      reconnectToken: savedSession?.roomId === roomId ? reconnectToken : undefined,
+    });
+  }
 });
 
-ws.addEventListener('message', (event) => {
+function handleWsMessage(event) {
   if (event.data instanceof ArrayBuffer) return;
 
   const msg = JSON.parse(event.data);
   switch (msg.type) {
     case MSG.JOIN_ERROR:
+      if (isAutoReconnecting) {
+        isAutoReconnecting = false;
+        reconnectToken = null;
+        joinedRoomId = null;
+        clearSavedSession();
+        reconnectBanner.classList.add('hidden');
+        showScreen(joinScreen);
+      }
       joinError.textContent = msg.error;
       joinError.classList.remove('hidden');
       break;
 
     case MSG.JOIN_OK:
+      isAutoReconnecting = false;
+      reconnectBanner.classList.add('hidden');
       myPlayer = msg.player;
       currentGame = msg.game;
       availableGames = msg.games || [];
       draftNickname = myPlayer.nickname;
+      joinedRoomId = msg.roomId || roomInput.value.trim().toUpperCase();
+      reconnectToken = msg.reconnectToken || reconnectToken;
       lastSyncedSteerSens = null;
+
+      saveSession({
+        roomId: joinedRoomId,
+        nickname: myPlayer.nickname,
+        reconnectToken,
+      });
+      try {
+        localStorage.setItem(NICKNAME_STORAGE_KEY, myPlayer.nickname);
+      } catch {}
 
       updatePlayerHeaderUI();
       updateWaitingStoreUI();
+      requestWakeLock();
 
       if (msg.phase === 'PLAYING' && currentGame) {
+        if (msg.lastHostState && typeof msg.lastHostState === 'object') {
+          ludoState = msg.lastHostState;
+        }
         renderControllerLayout(currentGame);
         showScreen(controllerScreen);
       } else {
@@ -2302,6 +2408,7 @@ ws.addEventListener('message', (event) => {
       closeKartCustomModal();
       renderControllerLayout(currentGame);
       showScreen(controllerScreen);
+      requestWakeLock();
       break;
 
     case MSG.HOST_STATE:
@@ -2329,8 +2436,62 @@ ws.addEventListener('message', (event) => {
     case MSG.HOST_DISCONNECTED:
       unmountKartRacePad();
       closeKartCustomModal();
+      myPlayer = null;
+      joinedRoomId = null;
+      reconnectToken = null;
+      clearSavedSession();
+      releaseWakeLock();
+      reconnectBanner.classList.add('hidden');
       alert('Host menutup room.');
       showScreen(joinScreen);
       break;
   }
+}
+
+function connectWs() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  const socket = new WebSocket(`${wsProtocol}//${location.host}`);
+  socket.binaryType = 'arraybuffer';
+  ws = socket;
+
+  socket.addEventListener('open', () => {
+    if (joinedRoomId && reconnectToken) {
+      isAutoReconnecting = true;
+      sendJson({
+        type: MSG.JOIN_ROOM,
+        roomId: joinedRoomId,
+        nickname: draftNickname || myPlayer?.nickname || nicknameInput.value.trim(),
+        reconnectToken,
+      });
+    } else if (joinedRoomId && !myPlayer) {
+      sendJson({
+        type: MSG.JOIN_ROOM,
+        roomId: joinedRoomId,
+        nickname: draftNickname || nicknameInput.value.trim(),
+      });
+    }
+  });
+
+  socket.addEventListener('message', handleWsMessage);
+
+  socket.addEventListener('close', () => {
+    if (myPlayer && joinedRoomId && reconnectToken) {
+      reconnectBanner.classList.remove('hidden');
+      reconnectTimer = setTimeout(connectWs, 1200);
+    }
+  });
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && (myPlayer || (joinedRoomId && reconnectToken))) {
+    requestWakeLock();
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      connectWs();
+    }
+  }
 });
+
+connectWs();

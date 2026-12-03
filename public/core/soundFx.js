@@ -1,11 +1,36 @@
 /**
- * Zero-asset Web Audio API synthesizer for arcade party & racing sound effects.
+ * Zero-asset Web Audio API synthesizer for arcade party & racing sound effects,
+ * looping chiptune BGM, and dynamic kart engine hum.
  * Safe no-op in headless Node tests or muted state.
  */
+const BGM_PATTERNS = {
+  lobby: {
+    stepMs: 250,
+    bass: [130.8, 0, 164.8, 0, 196.0, 0, 164.8, 0],
+    lead: [523.3, 659.3, 784.0, 659.3, 587.3, 698.5, 659.3, 523.3],
+  },
+  party: {
+    stepMs: 210,
+    bass: [146.8, 146.8, 174.6, 0, 196.0, 196.0, 164.8, 0],
+    lead: [587.3, 0, 698.5, 784.0, 880.0, 0, 784.0, 659.3],
+  },
+  race: {
+    stepMs: 165,
+    bass: [110.0, 110.0, 130.8, 146.8, 164.8, 164.8, 146.8, 130.8],
+    lead: [440.0, 523.3, 659.3, 523.3, 587.3, 659.3, 784.0, 880.0],
+  },
+};
+
 class SoundFx {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.bgmMode = null;
+    this.bgmTempo = 1.0;
+    this.bgmStep = 0;
+    this.bgmTimer = null;
+    this.engineOsc = null;
+    this.engineGain = null;
   }
 
   ensureContext() {
@@ -27,6 +52,15 @@ class SoundFx {
 
   setMuted(flag) {
     this.muted = Boolean(flag);
+    if (this.muted) {
+      this.stopEngine();
+      if (this.bgmTimer) {
+        clearTimeout(this.bgmTimer);
+        this.bgmTimer = null;
+      }
+    } else if (this.bgmMode && !this.bgmTimer) {
+      this.scheduleNextBgmTick();
+    }
     return this.muted;
   }
 
@@ -75,6 +109,99 @@ class SoundFx {
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start();
+  }
+
+  // --- Chiptune Arcade BGM Sequencer ---
+  startBgm(mode = 'party', tempo = 1.0) {
+    if (typeof window === 'undefined') return;
+    const valid = BGM_PATTERNS[mode] ? mode : 'party';
+    this.bgmTempo = Math.max(0.7, Math.min(1.4, tempo));
+    if (this.bgmMode === valid && this.bgmTimer) return;
+    this.bgmMode = valid;
+    this.bgmStep = 0;
+    if (this.bgmTimer) clearTimeout(this.bgmTimer);
+    this.bgmTimer = null;
+    if (!this.muted) {
+      this.scheduleNextBgmTick();
+    }
+  }
+
+  setBgmTempo(mult = 1.0) {
+    this.bgmTempo = Math.max(0.7, Math.min(1.4, mult));
+  }
+
+  stopBgm() {
+    this.bgmMode = null;
+    if (this.bgmTimer) {
+      clearTimeout(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  scheduleNextBgmTick() {
+    if (!this.bgmMode || this.muted || typeof window === 'undefined') return;
+    const pat = BGM_PATTERNS[this.bgmMode];
+    if (!pat) return;
+
+    const i = this.bgmStep % pat.bass.length;
+    this.bgmStep += 1;
+
+    if (this.ctx && this.ctx.state === 'running') {
+      const bFreq = pat.bass[i];
+      const lFreq = pat.lead[i];
+      if (bFreq > 0) this.tone(bFreq, 0.13, 'triangle', 0.032);
+      if (lFreq > 0) this.tone(lFreq, 0.11, 'square', 0.018);
+    }
+
+    const delay = Math.round(pat.stepMs / this.bgmTempo);
+    this.bgmTimer = setTimeout(() => this.scheduleNextBgmTick(), delay);
+  }
+
+  // --- Dynamic Kart Engine RPM Hum ---
+  updateEngine(speedNorm = 0) {
+    if (this.muted || typeof window === 'undefined') {
+      this.stopEngine();
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const norm = Math.max(0, Math.min(1.4, speedNorm));
+    if (!this.engineOsc) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 60;
+      filter.type = 'lowpass';
+      filter.frequency.value = 240;
+      gain.gain.value = 0.022;
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      this.engineOsc = osc;
+      this.engineGain = gain;
+    }
+
+    const targetFreq = 58 + norm * 68;
+    const targetGain = 0.016 + Math.min(1, norm) * 0.018;
+    this.engineOsc.frequency.setTargetAtTime(targetFreq, ctx.currentTime, 0.06);
+    this.engineGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.06);
+  }
+
+  stopEngine() {
+    if (this.engineOsc) {
+      try {
+        this.engineOsc.stop();
+        this.engineOsc.disconnect();
+        this.engineGain?.disconnect();
+      } catch {
+        // ignore
+      }
+      this.engineOsc = null;
+      this.engineGain = null;
+    }
   }
 
   countdown(go = false) {
