@@ -819,6 +819,662 @@ function renderLudoPad() {
   dynamicPad.appendChild(waitCard);
 }
 
+function updateKartRaceHudInPlace(state) {
+  const posEl = document.getElementById('kart-hud-pos');
+  const lapEl = document.getElementById('kart-hud-lap');
+  const roundEl = document.getElementById('kart-hud-round');
+  const itemBtn = document.getElementById('kart-item-btn');
+  const itemIconEl = document.getElementById('kart-item-icon');
+  const itemLabelEl = document.getElementById('kart-item-label');
+  const reactSlot = document.getElementById('kart-reaction-slot');
+
+  if (posEl) posEl.textContent = state.posLabel || '#1';
+  if (lapEl) lapEl.textContent = state.lapLabel || 'LAP 1/3';
+  if (roundEl) {
+    roundEl.textContent = state.roundLabel || 'QUICK RACE';
+  }
+
+  if (itemBtn && itemIconEl && itemLabelEl) {
+    const item = state.item || null;
+    if (item) {
+      itemBtn.disabled = false;
+      itemBtn.className =
+        'flex-1 rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 border-2 border-amber-200 text-slate-950 font-black flex flex-col items-center justify-center shadow-[0_6px_0_#b45309] active:translate-y-1 transition';
+      itemIconEl.textContent = item.icon;
+      itemLabelEl.textContent = item.name;
+    } else {
+      itemBtn.disabled = true;
+      itemBtn.className =
+        'flex-1 rounded-3xl bg-slate-950/60 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 transition';
+      itemIconEl.textContent = '🎁';
+      itemLabelEl.textContent = 'AMBIL BOX ?';
+    }
+  }
+
+  // Contextual reaction strip above racing controls
+  if (reactSlot) {
+    const prompt = state.reactionPrompt;
+    if (prompt && prompt.id && prompt.id !== dismissedReactionId) {
+      if (reactSlot.dataset.promptId !== String(prompt.id)) {
+        reactSlot.dataset.promptId = String(prompt.id);
+        reactSlot.innerHTML = `
+          <div class="flex items-center justify-between gap-2 bg-amber-500/20 border border-amber-400/70 rounded-2xl px-3 py-1.5">
+            <span class="text-[11px] font-black text-white truncate">${prompt.title}</span>
+            <div class="flex items-center gap-1.5 shrink-0 kart-react-btns"></div>
+          </div>
+        `;
+        const box = reactSlot.querySelector('.kart-react-btns');
+        for (const eid of prompt.emoteIds || [4, 0, 2, 1]) {
+          const emoji = EMOTES[eid];
+          if (!emoji) continue;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'w-9 h-9 rounded-xl bg-slate-950/80 border border-white/25 text-lg active:scale-90';
+          b.textContent = emoji;
+          b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            sendEmote(eid);
+            dismissedReactionId = prompt.id;
+            reactSlot.innerHTML = '';
+          });
+          box.appendChild(b);
+        }
+        if (reactionHideTimeout) clearTimeout(reactionHideTimeout);
+        reactionHideTimeout = setTimeout(() => {
+          dismissedReactionId = prompt.id;
+          const slot = document.getElementById('kart-reaction-slot');
+          if (slot) slot.innerHTML = '';
+        }, 5000);
+      }
+    } else if (reactSlot.innerHTML !== '') {
+      reactSlot.innerHTML = '';
+      reactSlot.dataset.promptId = '';
+    }
+  }
+}
+
+function renderKartPad() {
+  const state = ludoState || {};
+  const isLeader = Boolean(myPlayer?.isLeader);
+
+  if (state.myColor && myPlayer) {
+    myPlayer.color = state.myColor;
+    ctrlColorDot.style.background = state.myColor;
+  }
+  if (state.myNickname && myPlayer && state.myNickname !== myPlayer.nickname) {
+    myPlayer.nickname = state.myNickname;
+    updatePlayerHeaderUI();
+  }
+
+  // Fast-path during COUNTDOWN / RACING: never destroy buttons while fingers hold steering/drift!
+  if (state.phase === 'RACING' || state.phase === 'COUNTDOWN') {
+    const existingRacePad = document.getElementById('kart-race-pad');
+    if (existingRacePad) {
+      updateKartRaceHudInPlace(state);
+      return;
+    }
+
+    dynamicPad.className = 'flex-1 flex flex-col justify-between w-full max-w-2xl mx-auto gap-3 py-1';
+    dynamicPad.innerHTML = `
+      <div id="kart-race-pad" class="flex-1 flex flex-col justify-between gap-3">
+        <div class="flex items-center justify-between gap-2 bg-slate-950/80 border border-white/15 rounded-2xl px-3.5 py-2 text-xs">
+          <div class="flex items-center gap-2.5">
+            <span id="kart-hud-pos" class="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black">#1</span>
+            <span id="kart-hud-lap" class="font-black text-white">LAP 1/3</span>
+          </div>
+          <span id="kart-hud-round" class="font-bold text-cyan-300">QUICK RACE</span>
+          <span class="text-[10px] font-black text-emerald-300">AUTO-GAS</span>
+        </div>
+
+        <div id="kart-reaction-slot" class="min-h-[4px]"></div>
+
+        <div class="flex-1 grid grid-cols-12 gap-3 items-stretch min-h-[190px] max-h-[260px]">
+          <div class="col-span-6 grid grid-cols-2 gap-2.5">
+            <button id="kart-left-btn" type="button" class="rounded-3xl bg-slate-950/85 border-2 border-white/25 text-4xl font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16] transition-transform">◀</button>
+            <button id="kart-right-btn" type="button" class="rounded-3xl bg-slate-950/85 border-2 border-white/25 text-4xl font-black text-white flex items-center justify-center shadow-[0_6px_0_#090d16] transition-transform">▶</button>
+          </div>
+          <div class="col-span-6 flex flex-col gap-2.5">
+            <button id="kart-item-btn" type="button" disabled class="flex-1 rounded-3xl bg-slate-950/60 border-2 border-white/15 text-slate-400 font-bold flex flex-col items-center justify-center opacity-60 transition">
+              <span id="kart-item-icon" class="text-3xl leading-none">🎁</span>
+              <span id="kart-item-label" class="text-xs font-black mt-1 tracking-wide">AMBIL BOX ?</span>
+            </button>
+            <button id="kart-drift-btn" type="button" class="h-16 rounded-3xl bg-gradient-to-r from-fuchsia-600 to-purple-600 border-2 border-fuchsia-300/60 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow-[0_5px_0_#4c1d95] transition-transform">
+              <span>🔥</span><span>TAHAN DRIFT</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    bindHoldButton(document.getElementById('kart-left-btn'), 'LEFT');
+    bindHoldButton(document.getElementById('kart-right-btn'), 'RIGHT');
+    bindHoldButton(document.getElementById('kart-drift-btn'), 'JUMP');
+
+    document.getElementById('kart-item-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(18);
+      sendBinaryInput(ACTION.ACTION, 1);
+    });
+
+    updateKartRaceHudInPlace(state);
+    return;
+  }
+
+  // Reset normal centered width for menus/setup
+  dynamicPad.className = 'flex-1 flex flex-col justify-center max-w-md w-full mx-auto gap-3 py-1';
+
+  const activeEl = document.activeElement;
+  const wasEditingName = activeEl && activeEl.id === 'kart-name-input';
+  const selStart = wasEditingName ? activeEl.selectionStart : null;
+  const selEnd = wasEditingName ? activeEl.selectionEnd : null;
+
+  dynamicPad.innerHTML = '';
+
+  // 1. MAIN MENU
+  if (state.phase === 'MAIN_MENU') {
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/80 border border-white/15 rounded-3xl p-5 space-y-3 text-center shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">🏎️</div>
+      <div>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 uppercase">3D WebGL Split-Screen</span>
+        <h2 class="text-2xl font-black text-white mt-1.5">TURBO KART 3D</h2>
+      </div>
+    `;
+
+    if (isLeader) {
+      const btnQuick = document.createElement('button');
+      btnQuick.type = 'button';
+      btnQuick.className =
+        'w-full py-3.5 rounded-2xl font-black text-sm bg-cyan-400 text-slate-950 shadow-[0_4px_0_#0e7490] active:translate-y-0.5 transition';
+      btnQuick.textContent = '⚡ QUICK RACE (1 BALAPAN)';
+      btnQuick.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(14);
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'QUICK_RACE' });
+      });
+
+      const btnTourney = document.createElement('button');
+      btnTourney.type = 'button';
+      btnTourney.className =
+        'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 transition';
+      btnTourney.textContent = '🏆 TURNAMEN (CUSTOM RULES)';
+      btnTourney.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(16);
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'TOURNAMENT' });
+      });
+
+      const btnRules = document.createElement('button');
+      btnRules.type = 'button';
+      btnRules.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white active:scale-95';
+      btnRules.textContent = '📜 CARA MAIN, DRIFT & ITEM';
+      btnRules.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'RULES' });
+      });
+
+      const btnStore = document.createElement('button');
+      btnStore.type = 'button';
+      btnStore.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-rose-500/20 border border-rose-400/40 text-rose-200 active:scale-95';
+      btnStore.textContent = '🏠 KEMBALI KE STORE GAME';
+      btnStore.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendJson({ type: MSG.RETURN_TO_LOBBY });
+      });
+
+      card.append(btnQuick, btnTourney, btnRules, btnStore);
+    } else {
+      const note = document.createElement('p');
+      note.className = 'text-xs text-indigo-200 bg-white/5 border border-white/10 rounded-2xl p-3.5';
+      note.innerHTML = 'Menunggu <strong>Player 1</strong> memilih <strong>Quick Race</strong> atau <strong>Turnamen</strong> di layar TV...';
+      card.appendChild(note);
+    }
+
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // 2. RULES SCREEN
+  if (state.phase === 'RULES') {
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border border-white/15 rounded-3xl p-5 space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <h2 class="text-lg font-black text-amber-300 text-center">📜 Kontrol &amp; Item Turbo Kart 3D</h2>
+      <ul class="text-xs text-slate-200 space-y-1.5 list-disc pl-4">
+        <li><strong>Auto-Gas</strong> aktif otomatis! Fokus setir <strong>◀ / ▶</strong> di sisi kiri.</li>
+        <li>Tahan <strong>🔥 DRIFT</strong> saat belok untuk charge percikan api lalu lepas untuk <strong>Mini-Turbo!</strong></li>
+        <li>Tabrak kotak <strong>?</strong> untuk dapat: <strong>🍄 Boost</strong>, <strong>🍌 Pisang</strong>, <strong>🚀 Roket</strong>, atau <strong>🛡️ Shield</strong>.</li>
+        <li>Di mode <strong>Turnamen</strong>, Player 1 bebas atur jumlah ronde, CC, item, dan sistem skor!</li>
+      </ul>
+    `;
+    if (isLeader) {
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className =
+        'w-full py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309]';
+      backBtn.textContent = '◀ KEMBALI KE MAIN MENU';
+      backBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+      card.appendChild(backBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // 3. GARAGE SETUP & CUSTOM RULES
+  if (state.phase === 'GARAGE_SETUP') {
+    if (!wasEditingName) {
+      draftNickname = state.myNickname || myPlayer?.nickname || '';
+    }
+
+    const isTourney = state.raceMode === 'tournament';
+
+    // Player Kart Customization Box (All Players)
+    const pBox = document.createElement('div');
+    pBox.className = 'bg-slate-950/80 border border-white/15 rounded-3xl p-4 space-y-3 shadow-xl';
+    pBox.innerHTML = `
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-black uppercase tracking-wider text-cyan-300">Garage Kart Kamu</span>
+        <span class="text-[11px] font-bold ${state.myReady ? 'text-emerald-300' : 'text-slate-400'}">
+          ${state.myReady ? '✓ SIAP' : 'Atur Kart'}
+        </span>
+      </div>
+    `;
+
+    // Exclusive Color Picker
+    const colorGrid = document.createElement('div');
+    colorGrid.className = 'grid grid-cols-4 gap-2';
+    for (const c of state.colors || []) {
+      const isMine = c.seatIdx === state.mySeatIdx;
+      const taken = c.ownerSlot !== null && c.ownerSlot !== myPlayer?.slot;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.disabled = taken;
+      b.className = `p-2 rounded-2xl border-2 flex flex-col items-center gap-0.5 transition ${
+        isMine ? 'bg-white/15 shadow' : taken ? 'bg-white/5 opacity-35' : 'bg-slate-900/70 active:scale-95'
+      }`;
+      b.style.borderColor = isMine ? '#ffffff' : c.color;
+      b.innerHTML = `
+        <span class="w-5 h-5 rounded-full" style="background:${c.color}"></span>
+        <span class="text-[10px] font-black text-white">${c.name}</span>
+        <span class="text-[9px] truncate w-full text-center ${isMine ? 'text-amber-300 font-bold' : 'text-slate-300'}">${
+          isMine ? 'KAMU' : taken ? c.ownerName : 'Pilih'
+        }</span>
+      `;
+      if (!taken) {
+        b.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          navigator.vibrate?.(10);
+          sendPlayerAction({ kind: 'SET_COLOR', seatIdx: c.seatIdx });
+        });
+      }
+      colorGrid.appendChild(b);
+    }
+    pBox.appendChild(colorGrid);
+
+    // Nickname Editor
+    const nameForm = document.createElement('form');
+    nameForm.className = 'flex items-center gap-2';
+    nameForm.innerHTML = `
+      <input id="kart-name-input" type="text" maxlength="16" placeholder="Nama pembalap..." class="flex-1 min-w-0 bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none focus:border-amber-400" />
+      <button type="submit" class="px-3.5 py-2 rounded-xl text-xs font-black bg-white/15 border border-white/20 text-white shrink-0">Simpan</button>
+    `;
+    const nInput = nameForm.querySelector('#kart-name-input');
+    nInput.value = draftNickname;
+    nInput.addEventListener('input', (e) => {
+      draftNickname = e.target.value;
+    });
+    nameForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const clean = draftNickname.trim().slice(0, 16);
+      if (!clean) return;
+      nInput.blur();
+      sendPlayerAction({ kind: 'SET_NAME', nickname: clean });
+    });
+    pBox.appendChild(nameForm);
+
+    // Kart Type Picker
+    const typeRow = document.createElement('div');
+    typeRow.className = 'grid grid-cols-3 gap-1.5';
+    const kartTypes = [
+      { id: 'balanced', label: '⚖️ Balanced' },
+      { id: 'speedster', label: '⚡ Speedster' },
+      { id: 'drifter', label: '🌀 Drifter' },
+    ];
+    for (const kt of kartTypes) {
+      const on = (state.myKartType || 'balanced') === kt.id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `py-2 rounded-xl text-[11px] font-black border transition ${
+        on ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-white/5 text-slate-200 border-white/15 active:scale-95'
+      }`;
+      b.textContent = kt.label;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'SET_KART_STYLE', kartType: kt.id });
+      });
+      typeRow.appendChild(b);
+    }
+    pBox.appendChild(typeRow);
+
+    // Avatar Picker
+    const avRow = document.createElement('div');
+    avRow.className = 'grid grid-cols-4 gap-1.5';
+    for (const av of ['🏎️', '🐱', '🦊', '🤖', '👑', '🦖', '👾', '⚡']) {
+      const on = (state.myAvatar || '🏎️') === av;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `py-1.5 rounded-xl text-base border transition ${
+        on ? 'bg-white text-slate-950 border-amber-300 shadow' : 'bg-white/5 border-white/15 active:scale-95'
+      }`;
+      b.textContent = av;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'SET_KART_STYLE', avatar: av });
+      });
+      avRow.appendChild(b);
+    }
+    pBox.appendChild(avRow);
+
+    // Ready Toggle
+    const readyBtn = document.createElement('button');
+    readyBtn.type = 'button';
+    readyBtn.className = state.myReady
+      ? 'w-full py-2.5 rounded-2xl font-black text-xs bg-emerald-400 text-slate-950 shadow-[0_3px_0_#047857]'
+      : 'w-full py-2.5 rounded-2xl font-black text-xs bg-white/10 border border-white/20 text-white';
+    readyBtn.textContent = state.myReady ? '✓ SIAP BALAPAN (TAP BATAL)' : 'TANDAI SIAP ✓';
+    readyBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      navigator.vibrate?.(12);
+      sendPlayerAction({ kind: 'TOGGLE_READY' });
+    });
+    pBox.appendChild(readyBtn);
+    dynamicPad.appendChild(pBox);
+
+    // Leader Rules / Track Settings Box (P1 Only)
+    if (isLeader) {
+      const rBox = document.createElement('div');
+      rBox.className = 'bg-slate-950/85 border-2 border-amber-400/55 rounded-3xl p-4 space-y-2.5 shadow-2xl';
+      rBox.innerHTML = `
+        <span class="block text-xs font-black uppercase tracking-wider text-amber-300">
+          ${isTourney ? '🏆 Custom Rules Turnamen (P1)' : '⚡ Pengaturan Quick Race (P1)'}
+        </span>
+      `;
+
+      const rules = state.rules || {};
+
+      // Quick Race track picker OR Tournament rounds + track order
+      if (!isTourney) {
+        const trackRow = document.createElement('div');
+        trackRow.className = 'grid grid-cols-3 gap-1.5';
+        for (const tr of [
+          { id: 'metro', label: '🏙️ Metro' },
+          { id: 'sunset', label: '🌴 Sunset' },
+          { id: 'cyber', label: '🌋 Cyber' },
+        ]) {
+          const on = rules.trackId === tr.id;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `py-2 rounded-xl text-xs font-black border ${
+            on ? 'bg-amber-400 text-slate-950 border-amber-200' : 'bg-white/5 text-slate-200 border-white/15'
+          }`;
+          b.textContent = tr.label;
+          b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            sendPlayerAction({ kind: 'SET_RULE', key: 'trackId', value: tr.id });
+          });
+          trackRow.appendChild(b);
+        }
+        rBox.appendChild(trackRow);
+      } else {
+        const tRow = document.createElement('div');
+        tRow.className = 'grid grid-cols-2 gap-1.5';
+
+        const roundsBtn = document.createElement('button');
+        roundsBtn.type = 'button';
+        roundsBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white/10 border border-white/20 text-white';
+        roundsBtn.textContent = `Ronde: ${rules.rounds || 3} Seri`;
+        roundsBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          const next = rules.rounds === 3 ? 4 : rules.rounds === 4 ? 5 : 3;
+          sendPlayerAction({ kind: 'SET_RULE', key: 'rounds', value: next });
+        });
+
+        const orderBtn = document.createElement('button');
+        orderBtn.type = 'button';
+        orderBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white/10 border border-white/20 text-white';
+        orderBtn.textContent = rules.trackOrder === 'random' ? 'Trek: 🔀 Acak' : 'Trek: 📋 Berurutan';
+        orderBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          sendPlayerAction({
+            kind: 'SET_RULE',
+            key: 'trackOrder',
+            value: rules.trackOrder === 'random' ? 'sequential' : 'random',
+          });
+        });
+
+        tRow.append(roundsBtn, orderBtn);
+        rBox.appendChild(tRow);
+      }
+
+      // Common Rules Grid: Laps, CC, Item Rule, AI Bots
+      const grid = document.createElement('div');
+      grid.className = 'grid grid-cols-2 gap-1.5';
+
+      const lapBtn = document.createElement('button');
+      lapBtn.type = 'button';
+      lapBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white/10 border border-white/20 text-white';
+      lapBtn.textContent = `Lap: ${rules.laps || 3} Lap`;
+      lapBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const next = rules.laps === 2 ? 3 : rules.laps === 3 ? 5 : 2;
+        sendPlayerAction({ kind: 'SET_RULE', key: 'laps', value: next });
+      });
+
+      const ccBtn = document.createElement('button');
+      ccBtn.type = 'button';
+      ccBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200';
+      ccBtn.textContent = `Kelas: ${rules.speedClass || '150cc'}`;
+      ccBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const next = rules.speedClass === '100cc' ? '150cc' : rules.speedClass === '150cc' ? '200cc' : '100cc';
+        sendPlayerAction({ kind: 'SET_RULE', key: 'speedClass', value: next });
+      });
+
+      const itemBtn = document.createElement('button');
+      itemBtn.type = 'button';
+      itemBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200';
+      const itemText =
+        rules.itemRule === 'turbo' ? 'Item: 🍄 Turbo' : rules.itemRule === 'none' ? 'Item: 🚫 Off' : 'Item: 🎁 Chaos';
+      itemBtn.textContent = itemText;
+      itemBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const next = rules.itemRule === 'chaos' ? 'turbo' : rules.itemRule === 'turbo' ? 'none' : 'chaos';
+        sendPlayerAction({ kind: 'SET_RULE', key: 'itemRule', value: next });
+      });
+
+      const botBtn = document.createElement('button');
+      botBtn.type = 'button';
+      botBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white/10 border border-white/20 text-white';
+      botBtn.textContent = rules.fillBots ? '🤖 AI Bot: ON' : '🤖 AI Bot: OFF';
+      botBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'SET_RULE', key: 'fillBots', value: !rules.fillBots });
+      });
+
+      grid.append(lapBtn, ccBtn, itemBtn, botBtn);
+      rBox.appendChild(grid);
+
+      // Tournament Scoring + Fastest Lap Bonus
+      if (isTourney) {
+        const sRow = document.createElement('div');
+        sRow.className = 'grid grid-cols-2 gap-1.5';
+
+        const scoreBtn = document.createElement('button');
+        scoreBtn.type = 'button';
+        scoreBtn.className = 'py-2 px-2 rounded-xl text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
+        scoreBtn.textContent = rules.scoringRule === 'winner' ? 'Poin: 15-5-2-0' : 'Poin: 10-6-4-2';
+        scoreBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          sendPlayerAction({
+            kind: 'SET_RULE',
+            key: 'scoringRule',
+            value: rules.scoringRule === 'winner' ? 'standard' : 'winner',
+          });
+        });
+
+        const fastBtn = document.createElement('button');
+        fastBtn.type = 'button';
+        fastBtn.className = 'py-2 px-2 rounded-xl text-[11px] font-bold bg-white/10 border border-white/20 text-amber-200';
+        fastBtn.textContent = rules.fastestLapBonus ? '⚡ FastLap: +2' : '⚡ FastLap: OFF';
+        fastBtn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          sendPlayerAction({ kind: 'SET_RULE', key: 'fastestLapBonus', value: !rules.fastestLapBonus });
+        });
+
+        sRow.append(scoreBtn, fastBtn);
+        rBox.appendChild(sRow);
+      }
+
+      if (state.startWarning) {
+        const warn = document.createElement('p');
+        warn.className = 'text-[11px] font-bold text-rose-300 text-center';
+        warn.textContent = state.startWarning;
+        rBox.appendChild(warn);
+      }
+
+      const foot = document.createElement('div');
+      foot.className = 'flex items-center gap-2 pt-1';
+
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'px-4 py-3 rounded-2xl text-xs font-bold bg-white/10 border border-white/20 text-white';
+      backBtn.textContent = '◀ Menu';
+      backBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+
+      const startBtnEl = document.createElement('button');
+      startBtnEl.type = 'button';
+      startBtnEl.disabled = !state.canStart;
+      startBtnEl.className =
+        'flex-1 py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5 disabled:opacity-40';
+      startBtnEl.textContent = isTourney ? 'MULAI TURNAMEN ▶' : 'MULAI BALAPAN ▶';
+      startBtnEl.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!state.canStart) return;
+        navigator.vibrate?.(22);
+        sendPlayerAction({ kind: 'START_RACE' });
+      });
+
+      foot.append(backBtn, startBtnEl);
+      rBox.appendChild(foot);
+      dynamicPad.appendChild(rBox);
+    }
+
+    if (wasEditingName) {
+      const fresh = document.getElementById('kart-name-input');
+      if (fresh) {
+        fresh.focus();
+        if (selStart !== null && selEnd !== null) fresh.setSelectionRange(selStart, selEnd);
+      }
+    }
+    return;
+  }
+
+  // 4. ROUND STANDINGS (Between Tournament Races)
+  if (state.phase === 'ROUND_STANDINGS') {
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <span class="px-3 py-1 rounded-full text-xs font-black bg-amber-400 text-slate-950">RONDE ${state.roundNumber}/${state.totalRounds} SELESAI</span>
+      <h2 class="text-xl font-black text-white">Finis ${state.myRoundRank || '#1'} • Total ${state.myTotalPoints ?? 0} PTS</h2>
+      <p class="text-xs text-cyan-300">Ronde Berikutnya: <strong>${state.nextTrackName || 'Sirkuit Berikutnya'}</strong></p>
+    `;
+    if (isLeader) {
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className =
+        'w-full py-3.5 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309] active:translate-y-0.5';
+      nextBtn.textContent = `LANJUT RONDE ${(state.roundNumber || 1) + 1} ▶`;
+      nextBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(20);
+        sendPlayerAction({ kind: 'NEXT_ROUND' });
+      });
+      card.appendChild(nextBtn);
+    } else {
+      const waitNote = document.createElement('p');
+      waitNote.className = 'text-xs text-slate-300';
+      waitNote.textContent = 'Menunggu Player 1 melanjutkan ronde berikutnya...';
+      card.appendChild(waitNote);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // 5. PODIUM / GAME_OVER
+  if (state.phase === 'GAME_OVER') {
+    const isWinner = state.winnerSlot === myPlayer?.slot;
+    const card = document.createElement('div');
+    card.className = 'bg-slate-950/85 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3 shadow-2xl';
+    card.innerHTML = `
+      <div class="text-4xl">${isWinner ? '🏆' : '🏁'}</div>
+      <h2 class="text-xl font-black text-white">${isWinner ? 'KAMU JUARA #1!' : `${state.winnerName} Juara!`}</h2>
+      <p class="text-xs text-indigo-200">${state.rankText || 'Balapan selesai!'}</p>
+    `;
+    if (isLeader) {
+      const rematchBtn = document.createElement('button');
+      rematchBtn.type = 'button';
+      rematchBtn.className =
+        'w-full py-3 rounded-2xl font-black text-sm bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_4px_0_#b45309]';
+      rematchBtn.textContent = '🔁 MAIN LAGI (REMATCH)';
+      rematchBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'START_RACE' });
+      });
+
+      const garageBtn = document.createElement('button');
+      garageBtn.type = 'button';
+      garageBtn.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-cyan-500/20 border border-cyan-400/40 text-cyan-200';
+      garageBtn.textContent = '⚙️ UBAH RULES / GARAGE';
+      garageBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: state.raceMode === 'tournament' ? 'TOURNAMENT' : 'QUICK_RACE' });
+      });
+
+      const menuBtn = document.createElement('button');
+      menuBtn.type = 'button';
+      menuBtn.className =
+        'w-full py-2.5 rounded-2xl font-bold text-xs bg-white/10 border border-white/20 text-white';
+      menuBtn.textContent = '📋 MAIN MENU KART';
+      menuBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendPlayerAction({ kind: 'MENU_SELECT', target: 'MAIN_MENU' });
+      });
+
+      card.append(rematchBtn, garageBtn, menuBtn);
+    }
+    dynamicPad.appendChild(card);
+    return;
+  }
+
+  // Fallback waiting state
+  const wait = document.createElement('div');
+  wait.className = 'bg-slate-950/75 border border-white/15 rounded-3xl p-6 text-center space-y-2';
+  wait.innerHTML = `<div class="text-3xl">🏎️</div><p class="text-sm font-black text-white">${state.message || 'Menyiapkan lintasan 3D...'}</p>`;
+  dynamicPad.appendChild(wait);
+}
+
 function renderControllerLayout(game) {
   ctrlGameName.textContent = game?.name || 'Game';
 
@@ -826,6 +1482,13 @@ function renderControllerLayout(game) {
     standardPad.classList.add('hidden');
     dynamicPad.classList.remove('hidden');
     renderLudoPad();
+    return;
+  }
+
+  if (game?.controllerType === 'kart-pad') {
+    standardPad.classList.add('hidden');
+    dynamicPad.classList.remove('hidden');
+    renderKartPad();
     return;
   }
 
@@ -913,9 +1576,8 @@ ws.addEventListener('message', (event) => {
       if (myPlayer && myPlayer.slot === msg.leaderSlot) {
         myPlayer.isLeader = true;
         updateWaitingStoreUI();
-        if (currentGame?.controllerType === 'ludo-pad') {
-          renderLudoPad();
-        }
+        if (currentGame?.controllerType === 'ludo-pad') renderLudoPad();
+        else if (currentGame?.controllerType === 'kart-pad') renderKartPad();
       }
       break;
 
@@ -938,6 +1600,8 @@ ws.addEventListener('message', (event) => {
       ludoState = msg.state || {};
       if (currentGame?.controllerType === 'ludo-pad') {
         renderLudoPad();
+      } else if (currentGame?.controllerType === 'kart-pad') {
+        renderKartPad();
       }
       break;
 

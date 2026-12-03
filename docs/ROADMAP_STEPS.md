@@ -28,9 +28,12 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Kustomisasi **Bentuk Bidak** (`classic`, `pawn`, `star`, `diamond`, `hex`) & **Ikon Bidak** (`123`, `🚀`, `🐱`, `🦊`, `🤖`, `👾`, `👑`, `⚡`, `🔥`, `💎`) per pemain di `MATCH_SETUP` dengan live preview di TV & HP
   - Deteksi otomatis momen **Makan Bidak Lawan (`CAPTURE` / `VICTIM`)** dan **Lolos dari Kejaran / Melompati Lawan (`ESCAPE` / `ESCAPE_MISS`)**
   - Banner reaksi emoticon instan di HP (dikirim via binary `0x03`) + **Comic Speech Bubble** besar yang muncul & melayang di atas papan TV
-- [ ] **Step 9 — Game Baru: Turbo Kart Party (4-Player Arcade Racing) & Smart Windows LAN IP** (`docs/TURBO_KART_PLAN.md`)
-  - Perbaikan `src/config.js` agar melewati adapter virtual Windows (WSL/VirtualBox/VMware/Docker) dan mencetak semua kandidat IP
-  - Implementasi `games/turbo-kart/` (Main Menu, Garage Setup, 3 Sirkuit, 3 Tipe Kart, Auto-Gas + Drift + 4 Item Box, AI Bot pembalap, Podium, & Multi-touch `kart-pad`)
+- [x] **Step 9 — Game Baru: Turbo Kart 3D (Three.js WebGL Split-Screen + Quick Race & Turnamen Custom Rules) & Smart Windows LAN IP** (`docs/TURBO_KART_PLAN.md`)
+  - Perbaikan `src/config.js` & `src/core/server.js` agar otomatis melewati adapter virtual Windows (WSL/VirtualBox/VMware/Docker) dan mencetak seluruh kandidat IP LAN di terminal
+  - Dual-layer `#webgl-canvas` (Three.js offline di `/vendor/three/`) + `#game-canvas` (2D HUD overlay) di `public/host.html` & `public/core/hostEngine.js`
+  - Implementasi `games/turbo-kart/manifest.json` & `public/games/turbo-kart/host.js` (Adaptive 1P/2P/4P Split-Screen 3D, Main Menu Quick Race & Turnamen Custom Rules, 3D Showroom Garage, 3 Dunia Sirkuit 3D Metro/Sunset/Cyber, Drift Mini-Turbo, 4 Item Box, AI Bot pembalap, Klasemen Antar Ronde, & Podium)
+  - Multi-touch `kart-pad` persisten di `public/core/controllerEngine.js` (Auto-Gas, setir ◀/▶, Tahan Drift, Pakai Item, & Reaksi Emote)
+  - Terverifikasi E2E & unit test untuk Three.js vendor route, 2P split-screen, Mini-Turbo Drift, hit reaction, dan seri Turnamen 3 ronde
 
 
 

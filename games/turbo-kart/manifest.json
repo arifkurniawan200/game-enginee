@@ -1,0 +1,10 @@
+{
+  "id": "turbo-kart",
+  "name": "Turbo Kart 3D",
+  "icon": "🏎️",
+  "renderer": "webgl",
+  "description": "Balapan 3D Split-Screen (1-4P) dengan Quick Race, Turnamen Custom Rules, Drift Mini-Turbo & 4 Item!",
+  "minPlayers": 1,
+  "maxPlayers": 4,
+  "controllerType": "kart-pad"
+}

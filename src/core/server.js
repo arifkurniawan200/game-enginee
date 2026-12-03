@@ -3,13 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
-import { PORT, getLocalIp } from '../config.js';
+import { PORT, getAllLocalIps, getLocalIp } from '../config.js';
 import { BIN_OP, MSG } from '../shared/protocol.js';
 import { GameRegistry } from './gameRegistry.js';
 import { RoomManager } from './roomManager.js';
 
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
 const SHARED_DIR = path.resolve(process.cwd(), 'src', 'shared');
+const THREE_BUILD_DIR = path.resolve(process.cwd(), 'node_modules', 'three', 'build');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -54,6 +55,13 @@ async function bootstrap() {
     }
     if (pathname === '/shared/protocol.js') {
       return serveFile(res, path.join(SHARED_DIR, 'protocol.js'));
+    }
+    if (pathname.startsWith('/vendor/three/')) {
+      const rel = path.basename(pathname);
+      const target = path.join(THREE_BUILD_DIR, rel);
+      if (target.startsWith(THREE_BUILD_DIR)) {
+        return serveFile(res, target);
+      }
     }
 
     // Dynamic QR Code SVG endpoint
@@ -147,11 +155,18 @@ async function bootstrap() {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
+    const ips = getAllLocalIps();
     console.log('');
     console.log('==================================================');
     console.log('  🎮 Low-Latency Party Game Engine Running!');
     console.log(`  🖥️  Host Screen : http://localhost:${PORT}/host`);
     console.log(`  📱 Mobile LAN  : ${baseUrl}/join`);
+    if (ips.length > 1) {
+      console.log('  🌐 IP Terdeteksi:');
+      for (const c of ips) {
+        console.log(`     - ${c.name}: http://${c.address}:${PORT}/join${c.address === localIp ? '  (Dipilih untuk QR)' : ''}`);
+      }
+    }
     console.log('==================================================');
     console.log('');
   });

@@ -16,6 +16,7 @@ const playerCountEl = document.getElementById('player-count');
 const startBtn = document.getElementById('start-btn');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
+const webglCanvas = document.getElementById('webgl-canvas');
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
@@ -136,7 +137,14 @@ async function startGameLoop(gameManifest, playersList) {
   gameScreen.classList.remove('hidden');
   hudGameNameEl.textContent = gameManifest.name;
 
+  const isWebGL = gameManifest.renderer === 'webgl';
+  if (webglCanvas) {
+    webglCanvas.classList.toggle('hidden', !isWebGL);
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
   const engineApi = {
+    webglCanvas,
     sendToPlayer(targetSlot, state, vibrateMs = 0) {
       sendJson({
         type: MSG.HOST_TO_PLAYER,
@@ -190,6 +198,10 @@ function stopGameLoop() {
     activeGameModule.destroy();
   }
   activeGameModule = null;
+  if (webglCanvas) {
+    webglCanvas.classList.add('hidden');
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
 ws.addEventListener('open', () => {

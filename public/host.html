@@ -145,12 +145,20 @@
       </button>
     </header>
     <div class="flex-1 flex items-center justify-center p-3 overflow-hidden">
-      <canvas
-        id="game-canvas"
-        width="1280"
-        height="720"
-        class="max-w-full max-h-full aspect-video rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
-      ></canvas>
+      <div class="relative w-full max-w-[1280px] max-h-full aspect-video rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl overflow-hidden">
+        <canvas
+          id="webgl-canvas"
+          width="1280"
+          height="720"
+          class="hidden absolute inset-0 w-full h-full block"
+        ></canvas>
+        <canvas
+          id="game-canvas"
+          width="1280"
+          height="720"
+          class="relative z-10 w-full h-full block"
+        ></canvas>
+      </div>
     </div>
   </main>
 
