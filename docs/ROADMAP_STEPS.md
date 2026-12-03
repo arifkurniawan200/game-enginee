@@ -48,6 +48,20 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
     - **Metro City**: gedung berjendela bercahaya + antena merah, pohon taman, semak, hidran, & **Skybridge** melintasi trek
     - **Sunset Beach**: pohon palem berbatang melengkung + kelapa, payung pantai, papan selancar, batu karang, **Mercusuar berputar**, & **perahu layar** berlayar di laut
     - **Cyber Canyon**: gugusan **kristal neon**, tebing batu gelap, terowongan **Laser Gates**, & **Obelisk Reaktor Hologram** berputar
+- [x] **Step 13 — Fase 1: Zero-Asset Web Audio Synth (`soundFx.js`) & Game Feel Juice**
+  - Tambah modul `public/core/soundFx.js` (Web Audio API synth: *countdown*, *boost*, *drift sparks*, *item pickup*, *jump*, *hit*, *bomb explode*, *dice*, *step*, *capture*, *powerup*, *tick*, *greenLight*, *victory*)
+  - Tambah tombol **🔊 Suara ON / 🔇 Muted** di `public/host.html` & `engineApi.sfx` di `public/core/hostEngine.js`
+  - Tambah partikel percikan *drift* 3D, *speed-lines*, getaran kamera (*camera shake*), dan hujan konfeti juara
+- [x] **Step 14 — Fase 2: Turbo Kart Comeback Items, Jump Ramps, Slipstream, Minimap, & 🥊 Bumper Arena 3D**
+  - Tambah comeback item berbobot peringkat: **🔵 Blue Shell** (mengejar `#1`) & **⚡ Shockwave** (menyengat seluruh lawan)
+  - Tambah **3D Jump Ramps** (loncatan + mini-boost saat mendarat), **Slipstream Drafting** (membuntuti lawan), & **Live Minimap** sirkuit di HUD TV
+  - Tambah mode baru **🥊 Bumper Arena (Sumo 3D)** dengan 3 balon nyawa per kart & tombol **💥 Ram Dash** di atas ring apung
+- [x] **Step 15 — Fase 3: Ludo Party Chaos Tiles & 12s Shot Clock**
+  - Tambah toggle **⚡ Chaos Tiles** di `MATCH_SETUP` (`public/games/ludo/host.js` & `public/core/controllerEngine.js`): efek **+4 Langkah**, **🛡️ Perisai anti-tendang**, **🔀 Tukar Posisi**, dan **🎲 Bonus Roll**
+  - Shot Clock dipercepat menjadi **12 detik/giliran** lengkap dengan bunyi *tick* 3 detik terakhir, *auto-move* saat habis waktu, dan konfeti kemenangan
+- [x] **Step 16 — Fase 4: 2 Game Party Baru Hingga 8 Pemain (`hot-potato` & `reaction-duel`)**
+  - Tambah **💣 Oper Bom (`games/hot-potato/`, `public/games/hot-potato/host.js`)**: arena melingkar 2–8 HP (plus auto-bot jika solo), lempar bom ke teman mana saja atau tap cepat sebelah sebelum sumbu meledak!
+  - Tambah **⚡ Adu Refleks (`games/reaction-duel/`, `public/games/reaction-duel/host.js`)**: 5 ronde adu cepat hingga 8 HP lengkap dengan lampu tipuan (*fakeout*), penalti *false start*, dan skor milidetik
 
 
 

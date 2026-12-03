@@ -1,0 +1,9 @@
+{
+  "id": "hot-potato",
+  "name": "Oper Bom (8P)",
+  "icon": "💣",
+  "description": "Game pesta hingga 8 HP! Oper bom ke teman sebelum meledak di tanganmu!",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "controllerType": "potato-pad"
+}

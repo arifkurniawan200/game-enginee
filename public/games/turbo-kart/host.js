@@ -25,6 +25,8 @@ const ITEM_DEFS = {
   banana: { id: 'banana', icon: '🍌', name: 'PISANG' },
   rocket: { id: 'rocket', icon: '🚀', name: 'ROKET' },
   shield: { id: 'shield', icon: '🛡️', name: 'PERISAI' },
+  blueShell: { id: 'blueShell', icon: '🔵', name: 'BLUE SHELL' },
+  shockwave: { id: 'shockwave', icon: '⚡', name: 'SHOCKWAVE' },
 };
 
 const TRACK_DEFS = {
@@ -46,6 +48,7 @@ const TRACK_DEFS = {
       [-92, 0, 34], [-92, 0, -34], [-58, 0, -68],
     ],
     boostTs: [0.16, 0.64],
+    rampTs: [0.3, 0.78],
     itemTs: [0.1, 0.35, 0.58, 0.84],
   },
   sunset: {
@@ -66,6 +69,7 @@ const TRACK_DEFS = {
       [-94, 0, 56], [-100, 0, -18], [-64, 0, -72],
     ],
     boostTs: [0.22, 0.72],
+    rampTs: [0.34, 0.82],
     itemTs: [0.12, 0.38, 0.62, 0.88],
   },
   cyber: {
@@ -86,6 +90,7 @@ const TRACK_DEFS = {
       [-96, 0, 42], [-52, 0, 4], [-96, 0, -28], [-74, 0, -74],
     ],
     boostTs: [0.14, 0.48, 0.82],
+    rampTs: [0.38, 0.88],
     itemTs: [0.09, 0.32, 0.56, 0.78],
   },
 };
@@ -257,10 +262,17 @@ export default class TurboKart3DHost {
     this.itemBoxes = [];
     this.bananas = [];
     this.rockets = [];
+    this.blueShells = [];
+    this.ramps = [];
+    this.arenaRadius = 46;
     this.countdownTimer = 0;
+    this.lastCountdownStep = 4;
     this.raceTime = 0;
     this.finishGraceTimer = 0;
     this.hudSyncAccum = 0;
+    this.shakeTimer = 0;
+    this.shockwaveFlash = 0;
+    this.confetti = [];
     this.ticker = '';
 
     // Emotes & Reaction prompts
@@ -440,6 +452,28 @@ export default class TurboKart3DHost {
     flameR.position.x = 0.45;
     group.add(flameL, flameR);
 
+    // Drift Tire Sparks (rear left & right)
+    const sparkGeo = new THREE.OctahedronGeometry(0.42, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const sparkL = new THREE.Mesh(sparkGeo, sparkMat);
+    sparkL.position.set(-1.35, 0.35, -1.7);
+    sparkL.visible = false;
+    const sparkR = sparkL.clone();
+    sparkR.position.x = 1.35;
+    group.add(sparkL, sparkR);
+
+    // 3 Bumper Arena Balloons above driver helmet
+    const balloons = [];
+    const balGeo = new THREE.SphereGeometry(0.45, 10, 8);
+    const balMat = new THREE.MeshStandardMaterial({ color: colorInt, emissive: colorInt, emissiveIntensity: 0.35 });
+    for (let b = 0; b < 3; b++) {
+      const bm = new THREE.Mesh(balGeo, balMat);
+      bm.position.set((b - 1) * 0.85, 3.25 + (b === 1 ? 0.35 : 0), -0.6);
+      bm.visible = false;
+      group.add(bm);
+      balloons.push(bm);
+    }
+
     // Translucent Shield Bubble
     const shield = new THREE.Mesh(
       new THREE.SphereGeometry(2.55, 18, 14),
@@ -449,7 +483,7 @@ export default class TurboKart3DHost {
     shield.visible = false;
     group.add(shield);
 
-    group.userData = { bodyMat, wheels, flames: [flameL, flameR], flameMat, shield };
+    group.userData = { bodyMat, wheels, flames: [flameL, flameR], flameMat, sparks: [sparkL, sparkR], sparkMat, balloons, shield };
     return group;
   }
 
@@ -603,6 +637,24 @@ export default class TurboKart3DHost {
       gpTop.position.set(0, 5.3, 0);
       gate.add(gpL, gpR, gpTop);
       this.worldGroup.add(gate);
+    }
+
+    // 3D Jump Ramps (airborne launch + mini boost on landing!)
+    this.ramps = [];
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xea580c, emissiveIntensity: 0.45 });
+    const rampDeckGeo = new THREE.BoxGeometry(6.8, 0.35, 6.4);
+    for (const rt of def.rampTs || []) {
+      const s = this.getTrackSampleAt(rt);
+      const ang = Math.atan2(s.tangent.x, s.tangent.z);
+      const rampGroup = new THREE.Group();
+      rampGroup.position.set(s.pos.x, 0, s.pos.z);
+      rampGroup.rotation.y = ang;
+      const deck = new THREE.Mesh(rampDeckGeo, rampMat);
+      deck.position.set(0, 0.85, 0);
+      deck.rotation.x = -0.27;
+      rampGroup.add(deck);
+      this.worldGroup.add(rampGroup);
+      this.ramps.push({ x: s.pos.x, z: s.pos.z });
     }
 
     this.buildWorldScenery(def, halfW, sampleCount);
@@ -1121,6 +1173,70 @@ export default class TurboKart3DHost {
     }
   }
 
+  loadBumperArena() {
+    if (!this.scene || !this.worldGroup) return;
+    this.animatedScenery = [];
+    this.ramps = [];
+    while (this.worldGroup.children.length > 0) {
+      this.worldGroup.remove(this.worldGroup.children[0]);
+    }
+
+    this.scene.background = new THREE.Color(0x090d16);
+    this.scene.fog = new THREE.Fog(0x1e1b4b, 110, 320);
+
+    // Ocean / Plasma Sea below floating Sumo ring
+    const sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(520, 520),
+      new THREE.MeshLambertMaterial({ color: 0x0c4a6e })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.y = -4.5;
+    this.worldGroup.add(sea);
+
+    // Main Circular Sumo Platform
+    const R = this.arenaRadius;
+    const plat = new THREE.Mesh(
+      new THREE.CylinderGeometry(R, R * 0.92, 4.5, 48),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 })
+    );
+    plat.position.y = -2.25;
+    this.worldGroup.add(plat);
+
+    // Inner Bullseye Stripes
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(14, 15.6, 40),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.05;
+
+    const dangerZone = new THREE.Mesh(
+      new THREE.RingGeometry(R - 7, R - 0.5, 48),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+    );
+    dangerZone.rotation.x = -Math.PI / 2;
+    dangerZone.position.y = 0.04;
+
+    const edgeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(R, 0.75, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+    );
+    edgeRing.rotation.x = Math.PI / 2;
+    edgeRing.position.y = 0.1;
+
+    this.worldGroup.add(innerRing, dangerZone, edgeRing);
+
+    // Outer floating neon pylons around the arena
+    const pyrMat = new THREE.MeshStandardMaterial({ color: 0x312e81, emissive: 0xc026d3, emissiveIntensity: 0.65 });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const pylon = new THREE.Mesh(new THREE.OctahedronGeometry(4.5, 0), pyrMat);
+      pylon.position.set(Math.cos(a) * (R + 22), 6 + (i % 2) * 4, Math.sin(a) * (R + 22));
+      this.worldGroup.add(pylon);
+      this.animatedScenery.push({ type: 'spinY', mesh: pylon, speed: 0.8 + (i % 3) * 0.3 });
+    }
+  }
+
   getTrackSampleAt(t) {
     const n = this.trackSamples.length;
     const idx = ((Math.floor(t * n) % n) + n) % n;
@@ -1253,6 +1369,12 @@ export default class TurboKart3DHost {
           for (const h of this.humans.values()) h.ready = false;
           this.updateGaragePreviewColor();
           this.syncAllPhones();
+        } else if (payload.target === 'BUMPER_ARENA') {
+          this.raceMode = 'bumper';
+          this.screen = 'GARAGE_SETUP';
+          for (const h of this.humans.values()) h.ready = false;
+          this.updateGaragePreviewColor();
+          this.syncAllPhones();
         } else if (payload.target === 'RULES') {
           this.screen = 'RULES';
           this.syncAllPhones();
@@ -1374,7 +1496,9 @@ export default class TurboKart3DHost {
     this.tourneyPoints = [0, 0, 0, 0];
     this.currentRoundIdx = 0;
 
-    if (this.raceMode === 'quick') {
+    if (this.raceMode === 'bumper') {
+      this.tourneySchedule = ['arena'];
+    } else if (this.raceMode === 'quick') {
       this.tourneySchedule = [this.rules.trackId];
     } else {
       const schedule = [];
@@ -1392,8 +1516,13 @@ export default class TurboKart3DHost {
   }
 
   startCurrentRound() {
+    const isBumper = this.raceMode === 'bumper';
     const trackId = this.tourneySchedule[this.currentRoundIdx] || 'metro';
-    this.loadTrack(trackId);
+    if (isBumper) {
+      this.loadBumperArena();
+    } else {
+      this.loadTrack(trackId);
+    }
 
     // Clear previous 3D dynamic entities
     if (this.entityGroup) {
@@ -1406,38 +1535,59 @@ export default class TurboKart3DHost {
     this.racers = [];
     this.bananas = [];
     this.rockets = [];
+    this.blueShells = [];
     this.itemBoxes = [];
+    this.confetti = [];
+    this.shakeTimer = 0;
+    this.shockwaveFlash = 0;
     this.seatEmotes.clear();
     this.reactionPrompts.clear();
 
     const startSample = this.trackSamples[0];
     const startAngle = Math.atan2(startSample.tangent.x, startSample.tangent.z);
 
-    // Spawn 4 racer slots on starting grid
+    // Spawn 4 racer slots on starting grid (or 4 corners facing center in Bumper Arena)
     for (let seatIdx = 0; seatIdx < 4; seatIdx++) {
       const col = SEAT_COLORS[seatIdx];
       const human = this.getHumanAtSeat(seatIdx);
       const active = Boolean(human) || this.rules.fillBots;
       if (human) this.slotToSeat.set(human.slot, seatIdx);
 
-      const gridRow = Math.floor(seatIdx / 2);
-      const gridSide = seatIdx % 2 === 0 ? -1 : 1;
-      const startPos = startSample.pos
-        .clone()
-        .addScaledVector(startSample.tangent, -5 - gridRow * 5.2)
-        .addScaledVector(startSample.right, gridSide * 3.0);
+      let spawnX = 0;
+      let spawnZ = 0;
+      let spawnAng = startAngle;
+
+      if (isBumper) {
+        const cornerAng = (seatIdx / 4) * Math.PI * 2 + Math.PI / 4;
+        const spawnR = 26;
+        spawnX = Math.cos(cornerAng) * spawnR;
+        spawnZ = Math.sin(cornerAng) * spawnR;
+        spawnAng = Math.atan2(-spawnX, -spawnZ);
+      } else {
+        const gridRow = Math.floor(seatIdx / 2);
+        const gridSide = seatIdx % 2 === 0 ? -1 : 1;
+        const startPos = startSample.pos
+          .clone()
+          .addScaledVector(startSample.tangent, -5 - gridRow * 5.2)
+          .addScaledVector(startSample.right, gridSide * 3.0);
+        spawnX = startPos.x;
+        spawnZ = startPos.z;
+      }
 
       let mesh = null;
       if (active && this.entityGroup) {
         mesh = this.createKartMesh(col.int);
-        mesh.position.set(startPos.x, 0, startPos.z);
-        mesh.rotation.y = startAngle;
+        mesh.position.set(spawnX, 0, spawnZ);
+        mesh.rotation.y = spawnAng;
+        if (isBumper && mesh.userData.balloons) {
+          mesh.userData.balloons.forEach((b) => (b.visible = true));
+        }
         this.entityGroup.add(mesh);
       }
 
       const kartType = human ? human.kartType : ['balanced', 'speedster', 'drifter'][seatIdx % 3];
-      const initCamX = startPos.x - Math.sin(startAngle) * 11.5;
-      const initCamZ = startPos.z - Math.cos(startAngle) * 11.5;
+      const initCamX = spawnX - Math.sin(spawnAng) * 11.5;
+      const initCamZ = spawnZ - Math.cos(spawnAng) * 11.5;
       this.racers.push({
         seatIdx,
         active,
@@ -1449,14 +1599,16 @@ export default class TurboKart3DHost {
         colorInt: col.int,
         kartType,
         steerSensitivity: human?.steerSensitivity ?? 1.0,
-        x: startPos.x,
-        z: startPos.z,
-        angle: startAngle,
+        x: spawnX,
+        z: spawnZ,
+        heightY: 0,
+        vy: 0,
+        angle: spawnAng,
         speed: 0,
         steerCurrent: 0,
         visualDriftYaw: 0,
         visualRoll: 0,
-        camAngle: startAngle,
+        camAngle: spawnAng,
         camX: initCamX,
         camZ: initCamZ,
         camFov: 64,
@@ -1464,9 +1616,19 @@ export default class TurboKart3DHost {
         right: false,
         drift: false,
         driftCharge: 0,
+        driftTierSound: 0,
         boostTimer: 0,
         spinTimer: 0,
         shieldTimer: 0,
+        slipstreamTimer: 0,
+        slipstreamActive: false,
+        rampCooldown: 0,
+        lives: 3,
+        eliminated: false,
+        respawnTimer: 0,
+        ramCooldown: 0,
+        knockVx: 0,
+        knockVz: 0,
         item: null,
         lap: 1,
         maxSector: 0, // 0 -> 1 -> 2 -> 3 checkpoint verification
@@ -1484,9 +1646,9 @@ export default class TurboKart3DHost {
       });
     }
 
-    // Spawn 3D Item Boxes (?) if itemRule !== 'none'
+    // Spawn 3D Item Boxes (?) if racing and itemRule !== 'none'
     const trackDef = TRACK_DEFS[trackId];
-    if (this.rules.itemRule !== 'none') {
+    if (!isBumper && this.rules.itemRule !== 'none') {
       for (const it of trackDef.itemTs) {
         const s = this.getTrackSampleAt(it);
         for (const offset of [-3.6, 0, 3.6]) {
@@ -1512,9 +1674,12 @@ export default class TurboKart3DHost {
 
     this.screen = 'COUNTDOWN';
     this.countdownTimer = 3.2;
+    this.lastCountdownStep = 4;
     this.raceTime = 0;
     this.finishGraceTimer = 0;
-    this.ticker = `${trackDef.name} — Bersiap di garis start!`;
+    this.ticker = isBumper
+      ? '🥊 BUMPER ARENA — Dorong lawan keluar arena!'
+      : `${trackDef.name} — Bersiap di garis start!`;
     this.syncAllPhones();
   }
 
@@ -1523,7 +1688,7 @@ export default class TurboKart3DHost {
     const seatIdx = this.slotToSeat.get(playerSlot);
     if (seatIdx === undefined) return;
     const r = this.racers[seatIdx];
-    if (!r || !r.active) return;
+    if (!r || !r.active || r.eliminated) return;
 
     if (actionCode === ACTION.LEFT) r.left = pressed;
     else if (actionCode === ACTION.RIGHT) r.right = pressed;
@@ -1531,18 +1696,41 @@ export default class TurboKart3DHost {
       // Release drift after charging -> Mini-Turbo!
       if (!pressed && r.drift && r.driftCharge >= 0.75 && this.screen === 'RACING') {
         r.boostTimer = Math.max(r.boostTimer, r.driftCharge >= 1.4 ? 1.25 : 0.85);
+        this.engineApi?.sfx?.boost?.();
       }
       r.drift = pressed;
-      if (!pressed) r.driftCharge = 0;
+      if (!pressed) {
+        r.driftCharge = 0;
+        r.driftTierSound = 0;
+      }
     } else if (actionCode === ACTION.ACTION && pressed && this.screen === 'RACING') {
-      this.useItem(r);
+      if (this.raceMode === 'bumper') {
+        if (r.ramCooldown <= 0 && r.respawnTimer <= 0) {
+          r.boostTimer = 0.65;
+          r.ramCooldown = 2.2;
+          this.engineApi?.sfx?.boost?.();
+          this.syncAllPhones();
+        }
+      } else {
+        this.useItem(r);
+      }
     }
   }
 
   rollRandomItem(rank) {
     if (this.rules.itemRule === 'turbo') return ITEM_DEFS.mushroom;
-    if (rank >= 3) {
-      return Math.random() < 0.55 ? ITEM_DEFS.mushroom : ITEM_DEFS.rocket;
+    if (rank >= 4) {
+      const r = Math.random();
+      if (r < 0.35) return ITEM_DEFS.blueShell;
+      if (r < 0.65) return ITEM_DEFS.shockwave;
+      return ITEM_DEFS.mushroom;
+    }
+    if (rank === 3) {
+      const r = Math.random();
+      if (r < 0.28) return ITEM_DEFS.blueShell;
+      if (r < 0.52) return ITEM_DEFS.shockwave;
+      if (r < 0.8) return ITEM_DEFS.mushroom;
+      return ITEM_DEFS.rocket;
     }
     const pool = [ITEM_DEFS.mushroom, ITEM_DEFS.banana, ITEM_DEFS.rocket, ITEM_DEFS.shield];
     return pool[Math.floor(Math.random() * pool.length)];
@@ -1555,9 +1743,11 @@ export default class TurboKart3DHost {
 
     if (item.id === 'mushroom') {
       r.boostTimer = Math.max(r.boostTimer, 1.6);
+      this.engineApi?.sfx?.boost?.();
       this.ticker = `🍄 ${r.nickname} memakai Turbo Mushroom!`;
     } else if (item.id === 'shield') {
       r.shieldTimer = 5.5;
+      this.engineApi?.sfx?.powerup?.();
       this.ticker = `🛡️ ${r.nickname} mengaktifkan Perisai!`;
     } else if (item.id === 'banana') {
       const bx = r.x - Math.sin(r.angle) * 3.4;
@@ -1572,6 +1762,7 @@ export default class TurboKart3DHost {
         this.entityGroup.add(mesh);
       }
       this.bananas.push({ x: bx, z: bz, ownerSeat: r.seatIdx, ttl: 25, mesh });
+      this.engineApi?.sfx?.step?.();
       this.ticker = `🍌 ${r.nickname} menjatuhkan Kulit Pisang!`;
     } else if (item.id === 'rocket') {
       const rx = r.x + Math.sin(r.angle) * 3.2;
@@ -1596,7 +1787,42 @@ export default class TurboKart3DHost {
         ttl: 3.5,
         mesh,
       });
+      this.engineApi?.sfx?.boost?.();
       this.ticker = `🚀 ${r.nickname} menembakkan Roket!`;
+    } else if (item.id === 'blueShell') {
+      const leaderRacer =
+        this.racers.find((x) => x.active && !x.finished && x.rank === 1 && x.seatIdx !== r.seatIdx) ||
+        this.racers.find((x) => x.active && !x.finished && x.seatIdx !== r.seatIdx);
+      const sx = r.x + Math.sin(r.angle) * 3.4;
+      const sz = r.z + Math.cos(r.angle) * 3.4;
+      let mesh = null;
+      if (this.entityGroup) {
+        mesh = new THREE.Mesh(
+          new THREE.OctahedronGeometry(1.15, 0),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 })
+        );
+        mesh.position.set(sx, 2.0, sz);
+        this.entityGroup.add(mesh);
+      }
+      this.blueShells.push({
+        x: sx,
+        z: sz,
+        targetSeat: leaderRacer ? leaderRacer.seatIdx : r.seatIdx,
+        ownerSeat: r.seatIdx,
+        ttl: 8.0,
+        mesh,
+      });
+      this.engineApi?.sfx?.warning?.();
+      this.ticker = `🔵 AWAS! ${r.nickname} meluncurkan BLUE SHELL ke #1!`;
+    } else if (item.id === 'shockwave') {
+      this.shockwaveFlash = 0.55;
+      this.shakeTimer = 0.35;
+      this.engineApi?.sfx?.capture?.();
+      for (const other of this.racers) {
+        if (!other.active || other.finished || other.seatIdx === r.seatIdx) continue;
+        this.applyHit(other, r.seatIdx, 'Shockwave ⚡');
+      }
+      this.ticker = `⚡ ${r.nickname} melepaskan SHOCKWAVE ke seluruh pembalap!`;
     }
 
     this.syncAllPhones();
@@ -1605,12 +1831,15 @@ export default class TurboKart3DHost {
   applyHit(victim, attackerSeatIdx, weaponLabel) {
     if (victim.shieldTimer > 0) {
       victim.shieldTimer = 0;
+      this.engineApi?.sfx?.powerup?.();
       this.ticker = `🛡️ Perisai ${victim.nickname} menangkis ${weaponLabel}!`;
       return;
     }
 
     victim.spinTimer = 1.05;
     victim.speed *= 0.25;
+    this.shakeTimer = Math.max(this.shakeTimer, 0.28);
+    this.engineApi?.sfx?.hit?.();
     this.seatEmotes.set(victim.seatIdx, { emoji: '💥', timer: 1.8 });
 
     const attacker = this.racers[attackerSeatIdx];
@@ -1637,18 +1866,39 @@ export default class TurboKart3DHost {
     this.syncAllPhones(vibrateMap);
   }
 
+  spawnConfetti() {
+    const cols = ['#fbbf24', '#22d3ee', '#f43f5e', '#a3e635', '#e879f9', '#ffffff'];
+    this.confetti = Array.from({ length: 80 }, () => ({
+      x: Math.random() * this.width,
+      y: -Math.random() * this.height * 0.6,
+      vx: (Math.random() - 0.5) * 100,
+      vy: 95 + Math.random() * 145,
+      size: 6 + Math.random() * 7,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 6,
+      color: cols[Math.floor(Math.random() * cols.length)],
+    }));
+  }
+
   finishCurrentRound() {
     const activeRacers = this.racers.filter((r) => r.active);
-    activeRacers.sort((a, b) => {
-      if (a.finished && b.finished) return a.finishTime - b.finishTime;
-      if (a.finished) return -1;
-      if (b.finished) return 1;
-      return b.progress - a.progress;
-    });
+    if (this.raceMode === 'bumper') {
+      activeRacers.sort((a, b) => {
+        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+        if (a.lives !== b.lives) return b.lives - a.lives;
+        return b.progress - a.progress;
+      });
+    } else {
+      activeRacers.sort((a, b) => {
+        if (a.finished && b.finished) return a.finishTime - b.finishTime;
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+        return b.progress - a.progress;
+      });
+    }
 
     const ptsTable = this.rules.scoringRule === 'winner' ? [15, 5, 2, 0] : [10, 6, 4, 2];
 
-    // Determine fastest lap holder
     let fastestSeat = null;
     let fastestTime = Infinity;
     for (const r of activeRacers) {
@@ -1678,11 +1928,186 @@ export default class TurboKart3DHost {
 
     const hasMoreRounds = this.raceMode === 'tournament' && this.currentRoundIdx + 1 < this.tourneySchedule.length;
     this.screen = hasMoreRounds ? 'ROUND_STANDINGS' : 'GAME_OVER';
+    if (this.screen === 'GAME_OVER') {
+      this.engineApi?.sfx?.victory?.();
+      this.spawnConfetti();
+    } else {
+      this.engineApi?.sfx?.powerup?.();
+    }
     this.syncAllPhones();
+  }
+
+  updateBumperArena(dt) {
+    const ccMult = CC_MULTIPLIER[this.rules.speedClass] || 1.0;
+    const R = this.arenaRadius;
+
+    for (const r of this.racers) {
+      if (!r.active) continue;
+      if (r.eliminated) {
+        if (r.mesh) r.mesh.visible = false;
+        continue;
+      }
+
+      if (r.boostTimer > 0) r.boostTimer -= dt;
+      if (r.ramCooldown > 0) r.ramCooldown -= dt;
+      if (r.respawnTimer > 0) {
+        r.respawnTimer -= dt;
+        if (r.mesh) {
+          r.mesh.position.y = Math.max(-6, r.mesh.position.y - 16 * dt);
+          r.mesh.rotation.x += dt * 4;
+        }
+        if (r.respawnTimer <= 0) {
+          const ang = Math.random() * Math.PI * 2;
+          r.x = Math.cos(ang) * 14;
+          r.z = Math.sin(ang) * 14;
+          r.angle = Math.atan2(-r.x, -r.z);
+          r.speed = 12;
+          r.knockVx = 0;
+          r.knockVz = 0;
+          if (r.mesh) r.mesh.rotation.x = 0;
+        }
+        continue;
+      }
+
+      // AI targeting center or nearest opponent
+      if (r.isBot) {
+        const distC = Math.hypot(r.x, r.z);
+        let tx = 0;
+        let tz = 0;
+        if (distC < R - 11) {
+          const target = this.racers.find((o) => o.active && !o.eliminated && o.seatIdx !== r.seatIdx && o.respawnTimer <= 0);
+          if (target) {
+            tx = target.x;
+            tz = target.z;
+            if (Math.hypot(tx - r.x, tz - r.z) < 13 && r.ramCooldown <= 0) {
+              r.boostTimer = 0.65;
+              r.ramCooldown = 2.4;
+            }
+          }
+        }
+        const desired = Math.atan2(tx - r.x, tz - r.z);
+        const diff = normalizeAngle(desired - r.angle);
+        r.left = diff > 0.12;
+        r.right = diff < -0.12;
+        r.drift = Math.abs(diff) > 0.6;
+      }
+
+      const steerInput = (r.left ? 1 : 0) - (r.right ? 1 : 0);
+      const steerAlpha = 1 - Math.exp(-(steerInput !== 0 ? 7.5 : 10.5) * dt);
+      r.steerCurrent += (steerInput - r.steerCurrent) * steerAlpha;
+
+      const stats = KART_STATS[r.kartType] || KART_STATS.balanced;
+      const targetMax = stats.maxSpeed * 0.72 * ccMult * (r.boostTimer > 0 ? 1.55 : 1.0);
+      r.speed = Math.min(targetMax, r.speed + stats.accel * 1.4 * dt);
+
+      const sens = r.isBot ? 1.0 : r.steerSensitivity || 1.0;
+      r.angle = normalizeAngle(r.angle + r.steerCurrent * stats.turn * 1.2 * sens * dt);
+
+      r.x += (Math.sin(r.angle) * r.speed + r.knockVx) * dt;
+      r.z += (Math.cos(r.angle) * r.speed + r.knockVz) * dt;
+      r.knockVx *= Math.exp(-4.5 * dt);
+      r.knockVz *= Math.exp(-4.5 * dt);
+
+      // Ring-out check
+      if (Math.hypot(r.x, r.z) > R + 0.5) {
+        r.lives -= 1;
+        this.shakeTimer = 0.3;
+        this.engineApi?.sfx?.hit?.();
+        if (r.mesh?.userData?.balloons) {
+          r.mesh.userData.balloons.forEach((b, idx) => (b.visible = idx < r.lives));
+        }
+        if (r.lives <= 0) {
+          r.eliminated = true;
+          r.progress = this.raceTime;
+          this.ticker = `💀 ${r.nickname} TERELIMINASI dari Bumper Arena!`;
+        } else {
+          r.respawnTimer = 1.25;
+          this.ticker = `🌊 ${r.nickname} jatuh! Sisa ${r.lives} balon ❤️`;
+        }
+        if (r.humanSlot !== null) this.syncAllPhones({ [r.humanSlot]: 200 });
+        continue;
+      }
+
+      // Smooth camera
+      const camAngAlpha = 1 - Math.exp(-6.5 * dt);
+      r.camAngle = normalizeAngle(r.camAngle + normalizeAngle(r.angle - r.camAngle) * camAngAlpha);
+      r.camX += (r.x - Math.sin(r.camAngle) * 11.6 - r.camX) * (1 - Math.exp(-11 * dt));
+      r.camZ += (r.z - Math.cos(r.camAngle) * 11.6 - r.camZ) * (1 - Math.exp(-11 * dt));
+      r.camFov += ((r.boostTimer > 0 ? 78 : 66) - r.camFov) * (1 - Math.exp(-7 * dt));
+
+      if (r.mesh) {
+        r.mesh.position.set(r.x, 0, r.z);
+        r.mesh.rotation.y = r.angle;
+        r.mesh.rotation.z = -r.steerCurrent * 0.1;
+        const { wheels, flames, flameMat } = r.mesh.userData;
+        for (let w = 0; w < wheels.length; w++) {
+          wheels[w].rotation.x += r.speed * dt * 0.45;
+          if (w < 2) wheels[w].rotation.y = r.steerCurrent * 0.4;
+        }
+        if (flameMat) flameMat.color.setHex(0xf97316);
+        for (const fl of flames) fl.visible = r.boostTimer > 0;
+      }
+    }
+
+    // Heavy Sumo Knockback Collisions
+    for (let i = 0; i < this.racers.length; i++) {
+      const a = this.racers[i];
+      if (!a.active || a.eliminated || a.respawnTimer > 0) continue;
+      for (let j = i + 1; j < this.racers.length; j++) {
+        const b = this.racers[j];
+        if (!b.active || b.eliminated || b.respawnTimer > 0) continue;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.01 && dist < 3.4) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const push = (3.4 - dist) * 0.6;
+          a.x -= nx * push;
+          a.z -= nz * push;
+          b.x += nx * push;
+          b.z += nz * push;
+
+          const forceA = a.boostTimer > 0 ? 44 : 24;
+          const forceB = b.boostTimer > 0 ? 44 : 24;
+          b.knockVx += nx * forceA;
+          b.knockVz += nz * forceA;
+          a.knockVx -= nx * forceB;
+          a.knockVz -= nz * forceB;
+          this.engineApi?.sfx?.step?.();
+        }
+      }
+    }
+
+    const alive = this.racers.filter((r) => r.active && !r.eliminated);
+    alive.forEach((r, idx) => (r.rank = idx + 1));
+    if (alive.length <= 1) {
+      if (alive[0]) alive[0].progress = 9999;
+      this.finishCurrentRound();
+      return;
+    }
+
+    this.hudSyncAccum += dt;
+    if (this.hudSyncAccum >= 0.25) {
+      this.hudSyncAccum = 0;
+      this.syncAllPhones();
+    }
   }
 
   update(dt) {
     this.animTime += dt;
+    if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    if (this.shockwaveFlash > 0) this.shockwaveFlash = Math.max(0, this.shockwaveFlash - dt);
+
+    for (const cf of this.confetti) {
+      cf.x += cf.vx * dt;
+      cf.y += cf.vy * dt;
+      cf.rot += cf.vRot * dt;
+      if (cf.y > this.height + 20) {
+        cf.y = -15;
+        cf.x = Math.random() * this.width;
+      }
+    }
 
     for (const item of this.animatedScenery) {
       if (!item.mesh) continue;
@@ -1716,9 +2141,15 @@ export default class TurboKart3DHost {
 
     if (this.screen === 'COUNTDOWN') {
       this.countdownTimer -= dt;
+      const step = Math.ceil(this.countdownTimer);
+      if (step >= 1 && step <= 3 && step < this.lastCountdownStep) {
+        this.lastCountdownStep = step;
+        this.engineApi?.sfx?.countdown?.(false);
+      }
       if (this.countdownTimer <= 0) {
         this.screen = 'RACING';
-        this.ticker = 'GO!! Balapan dimulai!';
+        this.engineApi?.sfx?.countdown?.(true);
+        this.ticker = this.raceMode === 'bumper' ? 'FIGHT!! Tabrak lawan keluar arena!' : 'GO!! Balapan dimulai!';
         this.syncAllPhones();
       }
       return;
@@ -1727,6 +2158,11 @@ export default class TurboKart3DHost {
     if (this.screen !== 'RACING') return;
 
     this.raceTime += dt;
+    if (this.raceMode === 'bumper') {
+      this.updateBumperArena(dt);
+      return;
+    }
+
     const trackDef = TRACK_DEFS[this.activeTrackId];
     const ccMult = CC_MULTIPLIER[this.rules.speedClass] || 1.0;
 
@@ -1752,6 +2188,7 @@ export default class TurboKart3DHost {
       if (r.boostTimer > 0) r.boostTimer -= dt;
       if (r.spinTimer > 0) r.spinTimer -= dt;
       if (r.shieldTimer > 0) r.shieldTimer -= dt;
+      if (r.rampCooldown > 0) r.rampCooldown -= dt;
 
       // AI Bot Steering & Item Use
       if (r.isBot || r.finished) {
@@ -1777,24 +2214,62 @@ export default class TurboKart3DHost {
 
       const steerInput = (r.left ? 1 : 0) - (r.right ? 1 : 0);
       const nearest = this.getNearestTrackInfo(r.x, r.z);
-      const offRoad = nearest.dist > trackDef.roadWidth * 0.54;
+      const offRoad = nearest.dist > trackDef.roadWidth * 0.54 && r.heightY <= 0.2;
 
-      // Smooth exponential steering ramp (eliminates twitchy snap turns)
+      // Smooth exponential steering ramp
       const steerRate = steerInput !== 0 ? 7.2 : 10.5;
       const steerAlpha = 1 - Math.exp(-steerRate * dt);
       r.steerCurrent += (steerInput - r.steerCurrent) * steerAlpha;
       if (Math.abs(r.steerCurrent) < 0.005 && steerInput === 0) r.steerCurrent = 0;
 
-      // Drift charging
-      if (r.drift && Math.abs(r.steerCurrent) > 0.25 && r.speed > 18 && r.spinTimer <= 0) {
+      // Drift charging & spark tier SFX
+      if (r.drift && Math.abs(r.steerCurrent) > 0.25 && r.speed > 18 && r.spinTimer <= 0 && r.heightY <= 0.2) {
         r.driftCharge += dt;
+        const tier = r.driftCharge >= 1.4 ? 2 : r.driftCharge >= 0.75 ? 1 : 0;
+        if (tier > r.driftTierSound) {
+          r.driftTierSound = tier;
+          if (!r.isBot) this.engineApi?.sfx?.driftSpark?.(tier);
+        }
       } else if (!r.drift) {
         r.driftCharge = 0;
+        r.driftTierSound = 0;
+      }
+
+      // Slipstream Drafting behind rival ahead
+      let inSlipstream = false;
+      if (!r.finished && r.spinTimer <= 0 && r.boostTimer <= 0 && r.speed > 20) {
+        const fx = Math.sin(r.angle);
+        const fz = Math.cos(r.angle);
+        for (const other of this.racers) {
+          if (!other.active || other.seatIdx === r.seatIdx || other.finished) continue;
+          const dx = other.x - r.x;
+          const dz = other.z - r.z;
+          const ahead = dx * fx + dz * fz;
+          const lat = Math.abs(dx * fz - dz * fx);
+          if (ahead > 4 && ahead < 20 && lat < 3.6) {
+            inSlipstream = true;
+            break;
+          }
+        }
+      }
+      if (inSlipstream) {
+        r.slipstreamTimer += dt;
+        r.slipstreamActive = r.slipstreamTimer > 0.35;
+        if (r.slipstreamTimer >= 1.05) {
+          r.slipstreamTimer = 0;
+          r.boostTimer = Math.max(r.boostTimer, 1.05);
+          if (!r.isBot) this.engineApi?.sfx?.boost?.();
+          this.ticker = `💨 SLIPSTREAM! ${r.nickname} melesat menyalip!`;
+        }
+      } else {
+        r.slipstreamTimer = Math.max(0, r.slipstreamTimer - dt * 1.5);
+        r.slipstreamActive = false;
       }
 
       let targetMax = stats.maxSpeed * ccMult;
       if (r.finished) targetMax *= 0.65;
       if (offRoad && r.boostTimer <= 0) targetMax *= 0.56;
+      if (r.slipstreamActive) targetMax *= 1.12;
       if (r.boostTimer > 0) targetMax *= 1.38;
 
       if (r.spinTimer > 0) {
@@ -1818,7 +2293,19 @@ export default class TurboKart3DHost {
       r.x += Math.sin(moveAngle) * r.speed * dt;
       r.z += Math.cos(moveAngle) * r.speed * dt;
 
-      // Soft outer barrier glide (gently aligns kart with track tangent instead of snagging)
+      // Vertical Jump Ramp gravity & landing mini-boost
+      if (r.heightY > 0 || r.vy > 0) {
+        r.heightY += r.vy * dt;
+        r.vy -= 42 * dt;
+        if (r.heightY <= 0) {
+          r.heightY = 0;
+          r.vy = 0;
+          r.boostTimer = Math.max(r.boostTimer, 0.9);
+          if (!r.isBot) this.engineApi?.sfx?.boost?.();
+        }
+      }
+
+      // Soft outer barrier glide
       const after = this.getNearestTrackInfo(r.x, r.z);
       const maxOffset = trackDef.roadWidth * 0.85;
       if (after.dist > maxOffset) {
@@ -1831,7 +2318,7 @@ export default class TurboKart3DHost {
         r.angle = normalizeAngle(r.angle + normalizeAngle(trackHeading - r.angle) * Math.min(1, 5 * dt));
       }
 
-      // Smooth Chase Camera state per racer (glides smoothly around turns!)
+      // Smooth Chase Camera state per racer
       const camAngAlpha = 1 - Math.exp(-6.8 * dt);
       r.camAngle = normalizeAngle(r.camAngle + normalizeAngle(r.angle - r.camAngle) * camAngAlpha);
       const targetCamX = r.x - Math.sin(r.camAngle) * 11.6;
@@ -1843,12 +2330,30 @@ export default class TurboKart3DHost {
       r.camFov += (targetFov - r.camFov) * (1 - Math.exp(-7 * dt));
 
       // Boost Pads check
-      for (const bt of trackDef.boostTs) {
-        const bs = this.getTrackSampleAt(bt);
-        const dx = r.x - bs.pos.x;
-        const dz = r.z - bs.pos.z;
-        if (dx * dx + dz * dz < 16) {
-          r.boostTimer = Math.max(r.boostTimer, 1.15);
+      if (r.heightY <= 0.25) {
+        for (const bt of trackDef.boostTs) {
+          const bs = this.getTrackSampleAt(bt);
+          const dx = r.x - bs.pos.x;
+          const dz = r.z - bs.pos.z;
+          if (dx * dx + dz * dz < 16) {
+            if (r.boostTimer < 0.9 && !r.isBot) this.engineApi?.sfx?.boost?.();
+            r.boostTimer = Math.max(r.boostTimer, 1.15);
+          }
+        }
+      }
+
+      // Jump Ramps check
+      if (r.rampCooldown <= 0 && r.heightY <= 0.1) {
+        for (const rmp of this.ramps) {
+          const dx = r.x - rmp.x;
+          const dz = r.z - rmp.z;
+          if (dx * dx + dz * dz < 16) {
+            r.vy = 17.5;
+            r.heightY = 0.25;
+            r.rampCooldown = 1.4;
+            if (!r.isBot) this.engineApi?.sfx?.jump?.();
+            break;
+          }
         }
       }
 
@@ -1863,6 +2368,7 @@ export default class TurboKart3DHost {
             box.respawn = 5.0;
             if (box.mesh) box.mesh.visible = false;
             r.item = this.rollRandomItem(r.rank);
+            if (!r.isBot) this.engineApi?.sfx?.itemPickup?.();
             if (r.humanSlot !== null) {
               this.syncAllPhones({ [r.humanSlot]: 25 });
             }
@@ -1891,6 +2397,7 @@ export default class TurboKart3DHost {
           this.ticker = `🏁 ${r.nickname} melintasi garis FINISH!`;
         } else {
           r.lap += 1;
+          this.engineApi?.sfx?.powerup?.();
           if (r.lap === this.rules.laps) {
             this.ticker = `🔥 FINAL LAP untuk ${r.nickname}!`;
           }
@@ -1899,19 +2406,20 @@ export default class TurboKart3DHost {
       r.lastT = curT;
       r.progress = r.finished ? 1000 - r.finishTime : (r.lap - 1) + curT;
 
-      // Sync 3D Kart Mesh transforms (smooth drift yaw + lean body roll)
+      // Sync 3D Kart Mesh transforms (smooth drift yaw + lean body roll + jump pitch)
       const targetDriftYaw = r.drift ? r.steerCurrent * 0.28 : 0;
       r.visualDriftYaw += (targetDriftYaw - r.visualDriftYaw) * (1 - Math.exp(-10 * dt));
       const targetRoll = -r.steerCurrent * (r.drift ? 0.14 : 0.08);
       r.visualRoll += (targetRoll - r.visualRoll) * (1 - Math.exp(-10 * dt));
 
       if (r.mesh) {
-        r.mesh.position.set(r.x, 0, r.z);
+        r.mesh.position.set(r.x, r.heightY, r.z);
         const visualYaw = r.angle + (r.spinTimer > 0 ? r.spinTimer * 12 : r.visualDriftYaw);
         r.mesh.rotation.y = visualYaw;
         r.mesh.rotation.z = r.spinTimer > 0 ? 0 : r.visualRoll;
+        r.mesh.rotation.x = r.heightY > 0 ? -r.vy * 0.025 : 0;
 
-        const { wheels, flames, flameMat, shield } = r.mesh.userData;
+        const { wheels, flames, flameMat, sparks, sparkMat, shield } = r.mesh.userData;
         for (let w = 0; w < wheels.length; w++) {
           wheels[w].rotation.x += r.speed * dt * 0.45;
           if (w < 2) wheels[w].rotation.y = r.steerCurrent * 0.4;
@@ -1923,6 +2431,16 @@ export default class TurboKart3DHost {
         for (const fl of flames) {
           fl.visible = showFlames;
           if (showFlames) fl.scale.set(1, 1, 0.85 + Math.sin(this.animTime * 40) * 0.25);
+        }
+        const showSparks = r.drift && r.driftCharge >= 0.3 && r.heightY <= 0.1;
+        if (sparkMat) {
+          sparkMat.color.setHex(r.driftCharge >= 1.4 ? 0xe879f9 : r.driftCharge >= 0.75 ? 0xf97316 : 0x38bdf8);
+        }
+        if (sparks) {
+          for (const sp of sparks) {
+            sp.visible = showSparks && Math.sin(this.animTime * 55) > -0.3;
+            if (sp.visible) sp.rotation.y += dt * 16;
+          }
         }
         if (shield) {
           shield.visible = r.shieldTimer > 0;
@@ -1941,7 +2459,7 @@ export default class TurboKart3DHost {
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > 0.01 && dist < 2.9) {
+        if (dist > 0.01 && dist < 2.9 && Math.abs(a.heightY - b.heightY) < 2) {
           const push = (2.9 - dist) * 0.5;
           const nx = dx / dist;
           const nz = dz / dist;
@@ -1960,7 +2478,7 @@ export default class TurboKart3DHost {
       let hit = bn.ttl <= 0;
       if (!hit) {
         for (const r of this.racers) {
-          if (!r.active || r.finished || r.spinTimer > 0) continue;
+          if (!r.active || r.finished || r.spinTimer > 0 || r.heightY > 1.2) continue;
           if (bn.ttl > 24.4 && r.seatIdx === bn.ownerSeat) continue;
           if (Math.hypot(r.x - bn.x, r.z - bn.z) < 2.3) {
             this.applyHit(r, bn.ownerSeat, 'Kulit Pisang 🍌');
@@ -1986,7 +2504,7 @@ export default class TurboKart3DHost {
       let hit = rk.ttl <= 0;
       if (!hit) {
         for (const r of this.racers) {
-          if (!r.active || r.finished || r.seatIdx === rk.ownerSeat) continue;
+          if (!r.active || r.finished || r.seatIdx === rk.ownerSeat || r.heightY > 1.8) continue;
           if (Math.hypot(r.x - rk.x, r.z - rk.z) < 2.8) {
             this.applyHit(r, rk.ownerSeat, 'Roket 🚀');
             hit = true;
@@ -1997,6 +2515,37 @@ export default class TurboKart3DHost {
       if (hit) {
         if (rk.mesh && this.entityGroup) this.entityGroup.remove(rk.mesh);
         this.rockets.splice(i, 1);
+      }
+    }
+
+    // Homing Blue Shell movement & explosion on leader
+    for (let i = this.blueShells.length - 1; i >= 0; i--) {
+      const bs = this.blueShells[i];
+      bs.ttl -= dt;
+      const leader =
+        this.racers.find((x) => x.active && !x.finished && x.rank === 1 && x.seatIdx !== bs.ownerSeat) ||
+        this.racers[bs.targetSeat];
+      let hit = bs.ttl <= 0 || !leader || !leader.active;
+      if (!hit) {
+        const dx = leader.x - bs.x;
+        const dz = leader.z - bs.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 3.0) {
+          this.applyHit(leader, bs.ownerSeat, 'Blue Shell 🔵');
+          hit = true;
+        } else {
+          const spd = 72;
+          bs.x += (dx / dist) * spd * dt;
+          bs.z += (dz / dist) * spd * dt;
+          if (bs.mesh) {
+            bs.mesh.position.set(bs.x, 2.1 + Math.sin(this.animTime * 10) * 0.4, bs.z);
+            bs.mesh.rotation.y += dt * 10;
+          }
+        }
+      }
+      if (hit) {
+        if (bs.mesh && this.entityGroup) this.entityGroup.remove(bs.mesh);
+        this.blueShells.splice(i, 1);
       }
     }
 
@@ -2017,7 +2566,7 @@ export default class TurboKart3DHost {
       r.rank = newRank;
     });
 
-    // Check race end condition (all human racers finished, or 1st finished + 10s grace)
+    // Check race end condition
     const activeHumans = this.racers.filter((r) => r.active && !r.isBot);
     const allHumansDone = activeHumans.length > 0 && activeHumans.every((r) => r.finished);
     const allActiveDone = ranked.every((r) => r.finished);
@@ -2127,10 +2676,12 @@ export default class TurboKart3DHost {
     }
 
     // COUNTDOWN or RACING
-    const roundLabel =
-      this.raceMode === 'tournament'
-        ? `RONDE ${this.currentRoundIdx + 1}/${this.tourneySchedule.length}`
-        : TRACK_DEFS[this.activeTrackId].name;
+    const isBumper = this.raceMode === 'bumper';
+    const roundLabel = isBumper
+      ? '🥊 BUMPER ARENA'
+      : this.raceMode === 'tournament'
+      ? `RONDE ${this.currentRoundIdx + 1}/${this.tourneySchedule.length}`
+      : TRACK_DEFS[this.activeTrackId].name;
 
     for (const r of this.racers) {
       if (r.humanSlot === null) continue;
@@ -2138,11 +2689,16 @@ export default class TurboKart3DHost {
         r.humanSlot,
         {
           phase: this.screen,
+          raceMode: this.raceMode,
           myColor: r.colorHex,
-          posLabel: `#${r.rank}`,
-          lapLabel: `LAP ${Math.min(r.lap, this.rules.laps)}/${this.rules.laps}`,
+          posLabel: isBumper ? (r.eliminated ? '💀 OUT' : `${'❤️'.repeat(Math.max(0, r.lives))}`) : `#${r.rank}`,
+          lapLabel: isBumper ? 'SUMO 3D' : `LAP ${Math.min(r.lap, this.rules.laps)}/${this.rules.laps}`,
           roundLabel,
-          item: r.item,
+          item: isBumper
+            ? r.ramCooldown <= 0 && !r.eliminated
+              ? { icon: '💥', name: 'RAM DASH!' }
+              : null
+            : r.item,
           reactionPrompt: this.getActiveReactionPrompt(r.humanSlot),
         },
         vibrateMap[r.humanSlot] || 0
@@ -2154,6 +2710,11 @@ export default class TurboKart3DHost {
     return this.racers
       .filter((r) => r.active)
       .sort((a, b) => {
+        if (this.raceMode === 'bumper') {
+          if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+          if (a.lives !== b.lives) return b.lives - a.lives;
+          return b.progress - a.progress;
+        }
         if (this.raceMode === 'tournament') {
           return this.tourneyPoints[b.seatIdx] - this.tourneyPoints[a.seatIdx] || a.rank - b.rank;
         }
@@ -2225,6 +2786,7 @@ export default class TurboKart3DHost {
     // COUNTDOWN / RACING -> Adaptive 1P / 2P / 4P 3D Split-Screen
     const views = this.getViewportSpecs();
     this.renderer.setScissorTest(true);
+    const shakeAmt = this.shakeTimer > 0 ? this.shakeTimer * 1.4 : 0;
 
     views.forEach((v, idx) => {
       const cam = this.cameras[idx];
@@ -2238,9 +2800,11 @@ export default class TurboKart3DHost {
       cam.fov = r.camFov || 64;
       cam.updateProjectionMatrix();
 
-      const camHeight = 5.4;
-      cam.position.set(r.camX, camHeight, r.camZ);
-      cam.lookAt(r.x + Math.sin(r.camAngle) * 12, 1.5, r.z + Math.cos(r.camAngle) * 12);
+      const camHeight = 5.4 + (r.heightY || 0) * 0.55;
+      const sx = shakeAmt ? (Math.random() - 0.5) * shakeAmt : 0;
+      const sy = shakeAmt ? (Math.random() - 0.5) * shakeAmt : 0;
+      cam.position.set(r.camX + sx, camHeight + sy, r.camZ);
+      cam.lookAt(r.x + Math.sin(r.camAngle) * 12, 1.5 + (r.heightY || 0) * 0.4, r.z + Math.cos(r.camAngle) * 12);
 
       this.renderer.render(this.scene, cam);
     });
@@ -2274,25 +2838,32 @@ export default class TurboKart3DHost {
 
     const cards = [
       {
-        x: width / 2 - 470,
-        title: '⚡  QUICK RACE',
-        sub: 'Pilih 1 sirkuit, atur kart & langsung tancap gas!',
-        badge: '1 BALAPAN CEPAT',
+        x: width / 2 - 530,
+        title: '⚡ QUICK RACE',
+        sub: '1 sirkuit cepat, Drift & Jump!',
+        badge: '1 BALAPAN',
         color: '#22d3ee',
       },
       {
-        x: width / 2 + 30,
-        title: '🏆  TURNAMEN CUP',
-        sub: 'Seri multi-ronde — atur sendiri jumlah ronde, CC, item & poin!',
-        badge: 'CUSTOM RULES',
+        x: width / 2 - 170,
+        title: '🏆 TURNAMEN',
+        sub: 'Seri multi-ronde + Custom Rules!',
+        badge: 'CUSTOM CUP',
         color: '#fbbf24',
+      },
+      {
+        x: width / 2 + 190,
+        title: '🥊 BUMPER ARENA',
+        sub: 'Tabrak lawan keluar arena 3D!',
+        badge: 'SUMO BATTLE',
+        color: '#f43f5e',
       },
     ];
 
     for (const c of cards) {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.beginPath();
-      ctx.roundRect(c.x, 256, 440, 190, 26);
+      ctx.roundRect(c.x, 256, 340, 190, 26);
       ctx.fill();
       ctx.strokeStyle = c.color;
       ctx.lineWidth = 3.5;
@@ -2300,19 +2871,19 @@ export default class TurboKart3DHost {
 
       ctx.fillStyle = c.color;
       ctx.beginPath();
-      ctx.roundRect(c.x + 140, 278, 160, 26, 13);
+      ctx.roundRect(c.x + 95, 278, 150, 26, 13);
       ctx.fill();
       ctx.fillStyle = '#090d16';
       ctx.font = '900 11px sans-serif';
-      ctx.fillText(c.badge, c.x + 220, 291);
+      ctx.fillText(c.badge, c.x + 170, 291);
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '900 30px sans-serif';
-      ctx.fillText(c.title, c.x + 220, 344);
+      ctx.font = '900 25px sans-serif';
+      ctx.fillText(c.title, c.x + 170, 344);
 
       ctx.fillStyle = '#cbd5e1';
       ctx.font = '500 14px sans-serif';
-      ctx.fillText(c.sub, c.x + 220, 396);
+      ctx.fillText(c.sub, c.x + 170, 396);
     }
 
     ctx.fillStyle = '#e2e8f0';
@@ -2495,16 +3066,31 @@ export default class TurboKart3DHost {
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
+    const isBumper = this.raceMode === 'bumper';
+
     ctx.fillStyle = '#fbbf24';
     ctx.font = '900 14px sans-serif';
-    ctx.fillText(isTourney ? '🏆 ATURAN TURNAMEN AKTIF' : '⚡ PENGATURAN QUICK RACE', rx + 22, boxY + 20);
+    ctx.fillText(
+      isTourney ? '🏆 ATURAN TURNAMEN AKTIF' : isBumper ? '🥊 ATURAN BUMPER ARENA (SUMO 3D)' : '⚡ PENGATURAN QUICK RACE',
+      rx + 22,
+      boxY + 20
+    );
 
-    const ruleRows = isTourney
+    const ruleRows = isBumper
+      ? [
+          ['Arena Pertarungan', '⭕ Floating Neon Sumo Ring'],
+          ['Nyawa Pemain', '❤️❤️❤️ 3 Balon (Ring-Out = -1)'],
+          ['Aksi Khusus (Tombol Kanan)', '💥 Ram Dash Boost (Cooldown 2.2s)'],
+          ['Kelas Kecepatan', this.rules.speedClass],
+          ['Kamera TV', 'Adaptive Split-Screen 3D (1P–4P)'],
+          ['AI Bot Pengisi', this.rules.fillBots ? '🤖 ON (4 Pembalap)' : '👥 OFF (Manusia Saja)'],
+        ]
+      : isTourney
       ? [
           ['Jumlah Seri', `${this.rules.rounds} Ronde (${this.rules.trackOrder === 'random' ? 'Trek Acak' : 'Berurutan'})`],
           ['Lap per Sirkuit', `${this.rules.laps} Lap`],
           ['Kelas Kecepatan', this.rules.speedClass],
-          ['Aturan Item Box', this.rules.itemRule === 'chaos' ? '🎁 Chaos (Semua Item)' : this.rules.itemRule === 'turbo' ? '🍄 Turbo Only' : '🚫 Tanpa Item'],
+          ['Aturan Item Box', this.rules.itemRule === 'chaos' ? '🎁 Chaos (+BlueShell/Shockwave)' : this.rules.itemRule === 'turbo' ? '🍄 Turbo Only' : '🚫 Tanpa Item'],
           ['Sistem Poin', `${this.rules.scoringRule === 'winner' ? 'Winner (15-5-2-0)' : 'Standard (10-6-4-2)'}${this.rules.fastestLapBonus ? ' +2 FastLap' : ''}`],
           ['AI Bot Pengisi', this.rules.fillBots ? '🤖 ON (4 Pembalap)' : '👥 OFF (Manusia Saja)'],
         ]
@@ -2512,7 +3098,7 @@ export default class TurboKart3DHost {
           ['Sirkuit 3D', TRACK_DEFS[this.rules.trackId].name],
           ['Jumlah Lap', `${this.rules.laps} Lap`],
           ['Kelas Kecepatan', this.rules.speedClass],
-          ['Aturan Item Box', this.rules.itemRule === 'chaos' ? '🎁 Chaos (Semua Item)' : this.rules.itemRule === 'turbo' ? '🍄 Turbo Only' : '🚫 Tanpa Item'],
+          ['Aturan Item Box', this.rules.itemRule === 'chaos' ? '🎁 Chaos (+BlueShell/Shockwave)' : this.rules.itemRule === 'turbo' ? '🍄 Turbo Only' : '🚫 Tanpa Item'],
           ['Kamera TV', 'Adaptive Split-Screen 3D (1P–4P)'],
           ['AI Bot Pengisi', this.rules.fillBots ? '🤖 ON (4 Pembalap)' : '👥 OFF (Manusia Saja)'],
         ];
@@ -2540,11 +3126,34 @@ export default class TurboKart3DHost {
   renderRaceHud() {
     const { ctx, width, height } = this;
     const views = this.getViewportSpecs();
+    const isBumper = this.raceMode === 'bumper';
 
     // Per-viewport Split-Screen HUD overlays
     for (const v of views) {
       const r = v.racer;
       const pad = v.w < 700 ? 12 : 18;
+
+      // Speed-lines effect during Boost or Slipstream
+      if (r.boostTimer > 0 || r.slipstreamActive) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(v.x, v.y, v.w, v.h);
+        ctx.clip();
+        ctx.strokeStyle = r.boostTimer > 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 2.5;
+        const cx = v.x + v.w / 2;
+        const cy = v.y + v.h / 2;
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2 + (this.animTime * 4) % 1;
+          const r1 = Math.min(v.w, v.h) * 0.38;
+          const r2 = Math.max(v.w, v.h) * 0.72;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+          ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Split border
       if (views.length > 1) {
@@ -2553,10 +3162,10 @@ export default class TurboKart3DHost {
         ctx.strokeRect(v.x, v.y, v.w, v.h);
       }
 
-      // Top-left: Rank + Player Name
+      // Top-left: Rank/Lives + Player Name
       ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
       ctx.beginPath();
-      ctx.roundRect(v.x + pad, v.y + pad, 200, 40, 14);
+      ctx.roundRect(v.x + pad, v.y + pad, 210, 40, 14);
       ctx.fill();
       ctx.strokeStyle = r.colorHex;
       ctx.lineWidth = 2.5;
@@ -2565,14 +3174,15 @@ export default class TurboKart3DHost {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fbbf24';
-      ctx.font = '900 18px sans-serif';
-      ctx.fillText(`#${r.rank}`, v.x + pad + 12, v.y + pad + 20);
+      ctx.font = '900 17px sans-serif';
+      const badgeTxt = isBumper ? (r.eliminated ? 'OUT' : `${'❤️'.repeat(Math.max(0, r.lives))}`) : `#${r.rank}`;
+      ctx.fillText(badgeTxt, v.x + pad + 12, v.y + pad + 20);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 15px sans-serif';
-      ctx.fillText(`${r.avatar} ${r.nickname.slice(0, 11)}`, v.x + pad + 52, v.y + pad + 20);
+      ctx.fillText(`${r.avatar} ${r.nickname.slice(0, 10)}`, v.x + pad + (isBumper ? 72 : 52), v.y + pad + 20);
 
-      // Top-right: Lap + Speed + Active Item Box
+      // Top-right: Lap/Sumo + Active Item/Dash Box
       ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
       ctx.beginPath();
       ctx.roundRect(v.x + v.w - 178 - pad, v.y + pad, 178, 40, 14);
@@ -2582,22 +3192,33 @@ export default class TurboKart3DHost {
       ctx.stroke();
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = isBumper ? '#f43f5e' : '#38bdf8';
       ctx.font = '900 14px sans-serif';
-      ctx.fillText(`LAP ${Math.min(r.lap, this.rules.laps)}/${this.rules.laps}`, v.x + v.w - 166 - pad, v.y + pad + 20);
+      ctx.fillText(
+        isBumper ? (r.ramCooldown <= 0 ? 'DASH SIAP' : `CD ${r.ramCooldown.toFixed(1)}s`) : `LAP ${Math.min(r.lap, this.rules.laps)}/${this.rules.laps}`,
+        v.x + v.w - 166 - pad,
+        v.y + pad + 20
+      );
 
       ctx.textAlign = 'center';
       ctx.font = '22px sans-serif';
-      ctx.fillText(r.item ? r.item.icon : '·', v.x + v.w - 28 - pad, v.y + pad + 21);
+      const rightIcon = isBumper ? (r.ramCooldown <= 0 ? '💥' : '⏳') : r.item ? r.item.icon : '·';
+      ctx.fillText(rightIcon, v.x + v.w - 28 - pad, v.y + pad + 21);
 
-      // Drift charge indicator bar at bottom of viewport
+      // Drift charge or Slipstream indicator bar at bottom of viewport
+      if (r.slipstreamActive) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
+        ctx.font = '900 12px sans-serif';
+        ctx.fillText('💨 SLIPSTREAM!', v.x + v.w / 2, v.y + v.h - 32);
+      }
       if (r.driftCharge > 0.05) {
         const pct = Math.min(1, r.driftCharge / 1.4);
         ctx.fillStyle = 'rgba(15,23,42,0.75)';
         ctx.beginPath();
         ctx.roundRect(v.x + v.w / 2 - 70, v.y + v.h - 24, 140, 10, 5);
         ctx.fill();
-        ctx.fillStyle = r.driftCharge >= 1.4 ? '#f97316' : r.driftCharge >= 0.75 ? '#38bdf8' : '#cbd5e1';
+        ctx.fillStyle = r.driftCharge >= 1.4 ? '#e879f9' : r.driftCharge >= 0.75 ? '#f97316' : '#38bdf8';
         ctx.beginPath();
         ctx.roundRect(v.x + v.w / 2 - 70, v.y + v.h - 24, 140 * pct, 10, 5);
         ctx.fill();
@@ -2622,11 +3243,74 @@ export default class TurboKart3DHost {
       }
     }
 
+    // Live Track Minimap (bottom-right)
+    if (this.screen === 'RACING') {
+      const mw = 136;
+      const mh = 112;
+      const mx = width - mw - 18;
+      const my = height - mh - 18;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(mx, my, mw, mh, 16);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const mapCx = mx + mw / 2;
+      const mapCy = my + mh / 2;
+      const scale = isBumper ? 0.92 : 0.5;
+
+      if (isBumper) {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(mapCx, mapCy, this.arenaRadius * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (this.trackSamples.length > 0) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        for (let i = 0; i < this.trackSamples.length; i += 4) {
+          const p = this.trackSamples[i].pos;
+          const px = mapCx + p.x * scale;
+          const py = mapCy + p.z * scale;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      for (const bs of this.blueShells) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(mapCx + bs.x * scale, mapCy + bs.z * scale, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const r of this.racers) {
+        if (!r.active || r.eliminated) continue;
+        const dx = mapCx + r.x * scale;
+        const dy = mapCy + r.z * scale;
+        ctx.fillStyle = r.colorHex;
+        ctx.beginPath();
+        ctx.arc(dx, dy, r.rank === 1 ? 5.2 : 4, 0, Math.PI * 2);
+        ctx.fill();
+        if (r.rank === 1 && !isBumper) {
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+    }
+
     // Center-Top Shared Ticker / Tournament Round Banner
-    const topLabel =
-      this.raceMode === 'tournament'
-        ? `🏆 RONDE ${this.currentRoundIdx + 1}/${this.tourneySchedule.length} • ${TRACK_DEFS[this.activeTrackId].name} • ${this.rules.speedClass}`
-        : `${TRACK_DEFS[this.activeTrackId].name} • ${this.rules.speedClass}`;
+    const topLabel = isBumper
+      ? `🥊 BUMPER ARENA SUMO 3D • ${this.rules.speedClass}`
+      : this.raceMode === 'tournament'
+      ? `🏆 RONDE ${this.currentRoundIdx + 1}/${this.tourneySchedule.length} • ${TRACK_DEFS[this.activeTrackId].name} • ${this.rules.speedClass}`
+      : `${TRACK_DEFS[this.activeTrackId].name} • ${this.rules.speedClass}`;
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.beginPath();
@@ -2648,6 +3332,11 @@ export default class TurboKart3DHost {
       ctx.fillText(this.ticker.slice(0, 52), width / 2, height - 24);
     }
 
+    if (this.shockwaveFlash > 0) {
+      ctx.fillStyle = `rgba(56, 189, 248, ${this.shockwaveFlash * 0.45})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+
     // Countdown Overlay (3 - 2 - 1 - GO!)
     if (this.screen === 'COUNTDOWN') {
       const n = Math.ceil(this.countdownTimer);
@@ -2665,6 +3354,17 @@ export default class TurboKart3DHost {
     const { ctx, width, height } = this;
     ctx.fillStyle = 'rgba(7, 11, 20, 0.74)';
     ctx.fillRect(0, 0, width, height);
+
+    if (this.screen === 'GAME_OVER') {
+      for (const cf of this.confetti) {
+        ctx.save();
+        ctx.translate(cf.x, cf.y);
+        ctx.rotate(cf.rot);
+        ctx.fillStyle = cf.color;
+        ctx.fillRect(-cf.size / 2, -cf.size / 3, cf.size, (cf.size * 2) / 3);
+        ctx.restore();
+      }
+    }
 
     const isRoundPause = this.screen === 'ROUND_STANDINGS';
 
@@ -2722,7 +3422,7 @@ export default class TurboKart3DHost {
       return;
     }
 
-    // Final Podium (Quick Race or Tournament Champion)
+    // Final Podium (Quick Race, Bumper Arena, or Tournament Champion)
     const standings = this.getFinalStandings();
     const winner = standings[0];
 
@@ -2734,6 +3434,8 @@ export default class TurboKart3DHost {
     ctx.fillText(
       this.raceMode === 'tournament'
         ? `${winner?.nickname || 'Juara'} JUARA TURNAMEN!`
+        : this.raceMode === 'bumper'
+        ? `${winner?.nickname || 'Juara'} RAJA BUMPER ARENA!`
         : `${winner?.nickname || 'Juara'} MENANG!`,
       width / 2,
       192
@@ -2758,7 +3460,11 @@ export default class TurboKart3DHost {
       ctx.fillStyle = '#fde047';
       ctx.font = '800 18px sans-serif';
       ctx.fillText(
-        this.raceMode === 'tournament' ? `${this.tourneyPoints[r.seatIdx]} PTS` : `Finis #${i + 1}`,
+        this.raceMode === 'tournament'
+          ? `${this.tourneyPoints[r.seatIdx]} PTS`
+          : this.raceMode === 'bumper'
+          ? r.eliminated ? '💀 Eliminated' : `${'❤️'.repeat(r.lives)} Bertahan`
+          : `Finis #${i + 1}`,
         width / 2 + 274,
         y + 29
       );

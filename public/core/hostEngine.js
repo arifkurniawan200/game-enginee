@@ -1,4 +1,5 @@
 import { BIN_OP, EMOTES, MSG } from '/shared/protocol.js';
+import { soundFx } from '/core/soundFx.js';
 
 const lobbyScreen = document.getElementById('lobby-screen');
 const gameScreen = document.getElementById('game-screen');
@@ -15,6 +16,7 @@ const playerListEl = document.getElementById('player-list');
 const playerCountEl = document.getElementById('player-count');
 const startBtn = document.getElementById('start-btn');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
+const soundToggleBtn = document.getElementById('sound-toggle-btn');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 const webglCanvas = document.getElementById('webgl-canvas');
 const canvas = document.getElementById('game-canvas');
@@ -145,6 +147,7 @@ async function startGameLoop(gameManifest, playersList) {
 
   const engineApi = {
     webglCanvas,
+    sfx: soundFx,
     sendToPlayer(targetSlot, state, vibrateMs = 0) {
       sendJson({
         type: MSG.HOST_TO_PLAYER,
@@ -309,6 +312,7 @@ ws.addEventListener('message', (event) => {
 });
 
 startBtn.addEventListener('click', () => {
+  soundFx.unlock();
   sendJson({ type: MSG.START_GAME });
 });
 
@@ -316,7 +320,19 @@ backLobbyBtn.addEventListener('click', () => {
   sendJson({ type: MSG.RETURN_TO_LOBBY });
 });
 
+soundToggleBtn?.addEventListener('click', () => {
+  soundFx.unlock();
+  const muted = soundFx.toggleMute();
+  soundToggleBtn.textContent = muted ? '🔇 Muted' : '🔊 Suara ON';
+  soundToggleBtn.className = muted
+    ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-400 border border-slate-700 transition cursor-pointer'
+    : 'px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition cursor-pointer';
+});
+
+window.addEventListener('pointerdown', () => soundFx.unlock(), { once: true });
+
 fullscreenBtn?.addEventListener('click', () => {
+  soundFx.unlock();
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen?.().catch(() => {});
   } else {

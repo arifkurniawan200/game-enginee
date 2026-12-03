@@ -75,6 +75,8 @@ const MAIN_TRACK = [
 
 const SAFE_TRACK_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 const STAR_TRACK_INDICES = new Set([8, 21, 34, 47]);
+const POWER_TRACK_INDICES = new Set([4, 17, 30, 43]);
+const TURN_CLOCK_SECONDS = 12;
 
 const HOME_STRETCHES = [
   [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
@@ -121,6 +123,9 @@ export default class LudoPartyHost {
     this.boardTheme = 'neon';
     this.gameMode = 'classic'; // classic (4 tokens) | quick (2 tokens, 1 starts out)
     this.fillBots = true;
+    this.chaosMode = true;
+    this.confetti = [];
+    this.lastClockBeep = 4;
 
     // Human roster (up to 4 seats)
     this.humans = new Map(); // slot -> { slot, nickname, seatIdx, ready, tokenShape, tokenIcon }
@@ -147,7 +152,7 @@ export default class LudoPartyHost {
     this.dice = 1;
     this.diceDisplay = 1;
     this.phaseTimer = 0;
-    this.turnClock = 15;
+    this.turnClock = TURN_CLOCK_SECONDS;
     this.validMoves = [];
     this.movingAnim = null;
     this.ticker = '';
@@ -377,6 +382,13 @@ export default class LudoPartyHost {
         break;
       }
 
+      case 'TOGGLE_CHAOS': {
+        if (!leader || this.screen !== 'MATCH_SETUP') return;
+        this.chaosMode = !this.chaosMode;
+        this.syncAllPhones();
+        break;
+      }
+
       case 'START_MATCH': {
         if (!leader || this.screen !== 'MATCH_SETUP') return;
         if (!this.canStartMatch()) return;
@@ -390,6 +402,7 @@ export default class LudoPartyHost {
     this.slotToSeat.clear();
     this.reactionPrompts.clear();
     this.boardPopups = [];
+    this.confetti = [];
     this.seats = [];
     this.tokenCount = this.gameMode === 'quick' ? 2 : 4;
 
@@ -419,6 +432,7 @@ export default class LudoPartyHost {
         score: 0,
         consecutiveSixes: 0,
         tokens: initialTokens,
+        shields: initialTokens.map(() => false),
       });
     }
 
@@ -432,7 +446,8 @@ export default class LudoPartyHost {
     this.dice = 1;
     this.diceDisplay = 1;
     this.phaseTimer = 0;
-    this.turnClock = 15;
+    this.turnClock = TURN_CLOCK_SECONDS;
+    this.lastClockBeep = 4;
     this.validMoves = [];
     this.movingAnim = null;
     this.winnerSeat = null;
@@ -535,6 +550,7 @@ export default class LudoPartyHost {
           boardTheme: this.boardTheme,
           gameMode: this.gameMode,
           fillBots: this.fillBots,
+          chaosMode: this.chaosMode,
           canStart,
           startWarning,
         });
@@ -791,6 +807,7 @@ export default class LudoPartyHost {
   startDiceRoll() {
     this.phase = 'DICE_ROLLING';
     this.phaseTimer = 0.48;
+    this.engineApi?.sfx?.dice?.();
     this.ticker = `${this.seats[this.turnSeat].nickname} melempar dadu...`;
     this.syncAllPhones();
   }
@@ -830,7 +847,8 @@ export default class LudoPartyHost {
 
     this.validMoves = moves;
     this.phase = 'TURN_PICK_TOKEN';
-    this.turnClock = 15;
+    this.turnClock = TURN_CLOCK_SECONDS;
+    this.lastClockBeep = 4;
     this.ticker = `${seat.nickname} dapat ${this.dice}! Pilih bidak di HP.`;
     this.syncAllPhones();
   }
@@ -868,6 +886,68 @@ export default class LudoPartyHost {
     this.syncAllPhones();
   }
 
+  triggerChaosPower(seat, tokenIndex, trackIdx, vibrateMap) {
+    const coords = this.getCellCenter(MAIN_TRACK[trackIdx][0], MAIN_TRACK[trackIdx][1]);
+    this.engineApi?.sfx?.powerup?.();
+    this.spawnBurst(coords.x, coords.y, '#fbbf24');
+
+    // Collect swap candidates on main track (not safe tile, not shielded)
+    const swapTargets = [];
+    for (const other of this.seats) {
+      if (!other.active || other.seatIdx === seat.seatIdx) continue;
+      for (let ti = 0; ti < other.tokens.length; ti++) {
+        const oStep = other.tokens[ti];
+        if (oStep >= 1 && oStep <= 49 && !other.shields?.[ti]) {
+          swapTargets.push({ other, tokenIndex: ti, oStep });
+        }
+      }
+    }
+
+    const roll = Math.random();
+    if (roll < 0.28) {
+      // +4 Langkah Warp!
+      const curStep = seat.tokens[tokenIndex];
+      const nextStep = Math.min(50, curStep + 4);
+      seat.tokens[tokenIndex] = nextStep;
+      seat.score += 20;
+      this.spawnBoardPopup(coords.x, coords.y - 18, '⚡', 'CHAOS +4!', '#22d3ee');
+      this.ticker = `⚡ CHAOS TILE! ${seat.nickname} melesat +4 langkah!`;
+      return false;
+    }
+
+    if (roll < 0.56) {
+      // Shield anti-capture!
+      seat.shields[tokenIndex] = true;
+      seat.score += 15;
+      this.spawnBoardPopup(coords.x, coords.y - 18, '🛡️', 'PERISAI!', '#38bdf8');
+      this.ticker = `🛡️ CHAOS TILE! Bidak ${seat.nickname} dapat PERISAI anti-tendang!`;
+      return false;
+    }
+
+    if (roll < 0.8 && swapTargets.length > 0) {
+      const target = swapTargets[Math.floor(Math.random() * swapTargets.length)];
+      const myTrack = this.getTrackIndex(seat.seatIdx, seat.tokens[tokenIndex]);
+      const theirTrack = this.getTrackIndex(target.other.seatIdx, target.oStep);
+      // Convert global track back to relative steps cleanly inside 0..50
+      const myNewStep = (theirTrack - seat.startTrack + 52) % 52;
+      const theirNewStep = (myTrack - target.other.startTrack + 52) % 52;
+      if (myNewStep <= 50 && theirNewStep <= 50) {
+        seat.tokens[tokenIndex] = myNewStep;
+        target.other.tokens[target.tokenIndex] = theirNewStep;
+        this.spawnBoardPopup(coords.x, coords.y - 18, '🔀', 'TUKAR!', '#e879f9');
+        if (target.other.humanSlot !== null) vibrateMap[target.other.humanSlot] = 140;
+        this.ticker = `🔀 CHAOS SWAP! ${seat.nickname} bertukar posisi dengan ${target.other.nickname}!`;
+        return false;
+      }
+    }
+
+    // Extra Roll!
+    seat.score += 25;
+    this.spawnBoardPopup(coords.x, coords.y - 18, '🎲', 'BONUS ROLL!', '#fbbf24');
+    this.ticker = `🎲 CHAOS TILE! ${seat.nickname} dapat bonus lempar dadu lagi!`;
+    return true;
+  }
+
   completeMove() {
     const anim = this.movingAnim;
     this.movingAnim = null;
@@ -879,21 +959,29 @@ export default class LudoPartyHost {
 
     const vibrateMap = {};
     let didCapture = false;
+    let chaosExtraRoll = false;
 
     if (finalStep <= 50) {
       const trackIdx = this.getTrackIndex(seat.seatIdx, finalStep);
       const hits = this.findOpponentsAtTrack(seat.seatIdx, trackIdx);
       if (hits.length > 0) {
-        didCapture = true;
-        seat.score += 50 * hits.length;
         const coords = this.getCellCenter(MAIN_TRACK[trackIdx][0], MAIN_TRACK[trackIdx][1]);
-        this.spawnBurst(coords.x, coords.y, seat.color);
-        this.spawnBoardPopup(coords.x, coords.y - 18, '💥', `${seat.nickname} MAKAN!`, seat.color);
-
         const victimNames = [];
         for (const h of hits) {
           const victim = this.seats[h.seatIdx];
+          if (victim.shields?.[h.tokenIndex]) {
+            victim.shields[h.tokenIndex] = false;
+            this.spawnBurst(coords.x, coords.y, '#38bdf8');
+            this.spawnBoardPopup(coords.x, coords.y - 18, '🛡️', 'PERISAI HANCUR!', '#38bdf8');
+            this.engineApi?.sfx?.powerup?.();
+            this.ticker = `🛡️ Perisai ${victim.nickname} menahan serangan ${seat.nickname}!`;
+            continue;
+          }
+
+          didCapture = true;
+          seat.score += 50;
           victim.tokens[h.tokenIndex] = -1;
+          victim.shields[h.tokenIndex] = false;
           victimNames.push(victim.nickname);
           if (victim.humanSlot !== null) {
             vibrateMap[victim.humanSlot] = 220;
@@ -909,24 +997,32 @@ export default class LudoPartyHost {
           }
         }
 
-        if (seat.humanSlot !== null) {
-          vibrateMap[seat.humanSlot] = 45;
-          this.setReactionPrompt(
-            seat.humanSlot,
-            'CAPTURE',
-            `⚔️ Kamu makan ${victimNames[0]}! Kirim emote:`,
-            [4, 0, 2, 9] // 😈 😂 🔥 👋
-          );
-        } else {
-          this.spawnBoardPopup(coords.x + 28, coords.y - 44, '😈', seat.nickname, seat.color);
-        }
+        if (didCapture) {
+          this.engineApi?.sfx?.capture?.();
+          this.spawnBurst(coords.x, coords.y, seat.color);
+          this.spawnBoardPopup(coords.x, coords.y - 18, '💥', `${seat.nickname} MAKAN!`, seat.color);
 
-        this.ticker = `⚔️ ${seat.nickname} memakan bidak ${victimNames[0]}! (+50 & Bonus)`;
+          if (seat.humanSlot !== null) {
+            vibrateMap[seat.humanSlot] = 45;
+            this.setReactionPrompt(
+              seat.humanSlot,
+              'CAPTURE',
+              `⚔️ Kamu makan ${victimNames[0]}! Kirim emote:`,
+              [4, 0, 2, 9] // 😈 😂 🔥 👋
+            );
+          } else {
+            this.spawnBoardPopup(coords.x + 28, coords.y - 44, '😈', seat.nickname, seat.color);
+          }
+
+          this.ticker = `⚔️ ${seat.nickname} memakan bidak ${victimNames[0]}! (+50 & Bonus)`;
+        }
+      } else if (this.chaosMode && POWER_TRACK_INDICES.has(trackIdx) && anim.fromStep >= 0) {
+        chaosExtraRoll = this.triggerChaosPower(seat, anim.tokenIndex, trackIdx, vibrateMap);
       }
     }
 
     // Detect ESCAPE / DODGE (escaped from chasers 1..6 tiles behind into safety, or jumped over an opponent!)
-    if (!didCapture && anim.fromStep >= 0) {
+    if (!didCapture && !chaosExtraRoll && anim.fromStep >= 0) {
       const chasersAfter = this.findThreateningOpponents(seat.seatIdx, finalStep);
       const escapedChaser =
         anim.chasersBefore.length > 0 &&
@@ -969,10 +1065,12 @@ export default class LudoPartyHost {
 
     if (finalStep === 56) {
       seat.score += 100;
+      seat.shields[anim.tokenIndex] = false;
       const fCoord = FINISH_COORDS[seat.seatIdx];
       const pt = this.getCellCenter(fCoord[0], fCoord[1]);
       this.spawnBurst(pt.x, pt.y, seat.color);
       this.spawnBoardPopup(pt.x, pt.y - 16, '🏁', `${seat.nickname} +100`, seat.color);
+      this.engineApi?.sfx?.powerup?.();
       this.ticker = `🏁 Bidak #${anim.tokenIndex + 1} milik ${seat.nickname} masuk FINISH! (+100)`;
     }
 
@@ -982,15 +1080,18 @@ export default class LudoPartyHost {
       this.screen = 'GAME_OVER';
       this.phase = 'GAME_OVER';
       this.ticker = `🏆 ${seat.nickname} MENANG!`;
+      this.engineApi?.sfx?.victory?.();
+      this.spawnConfetti();
       this.syncAllPhones(vibrateMap);
       return;
     }
 
-    if (this.dice === 6 || didCapture) {
+    if (this.dice === 6 || didCapture || chaosExtraRoll) {
       seat.consecutiveSixes = this.dice === 6 ? seat.consecutiveSixes + 1 : 0;
       this.phase = 'TURN_WAIT_ROLL';
-      this.turnClock = 15;
-      if (!didCapture) {
+      this.turnClock = TURN_CLOCK_SECONDS;
+      this.lastClockBeep = 4;
+      if (!didCapture && !chaosExtraRoll) {
         this.ticker = `🎲 ${seat.nickname} dapat 6 — bonus lempar lagi!`;
       }
       this.syncAllPhones(vibrateMap);
@@ -999,6 +1100,20 @@ export default class LudoPartyHost {
 
     seat.consecutiveSixes = 0;
     this.advanceTurn(vibrateMap);
+  }
+
+  spawnConfetti() {
+    const cols = ['#fbbf24', '#22d3ee', '#f43f5e', '#a3e635', '#e879f9', '#ffffff'];
+    this.confetti = Array.from({ length: 70 }, () => ({
+      x: Math.random() * this.width,
+      y: -Math.random() * this.height * 0.6,
+      vx: (Math.random() - 0.5) * 90,
+      vy: 90 + Math.random() * 140,
+      size: 6 + Math.random() * 7,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 6,
+      color: cols[Math.floor(Math.random() * cols.length)],
+    }));
   }
 
   advanceTurn(vibrateMap = {}) {
@@ -1010,7 +1125,8 @@ export default class LudoPartyHost {
       }
     }
     this.phase = 'TURN_WAIT_ROLL';
-    this.turnClock = 15;
+    this.turnClock = TURN_CLOCK_SECONDS;
+    this.lastClockBeep = 4;
     this.ticker = `Giliran ${this.seats[this.turnSeat].nickname}!`;
     this.syncAllPhones(vibrateMap);
   }
@@ -1033,6 +1149,16 @@ export default class LudoPartyHost {
 
   update(dt) {
     this.animTime += dt;
+
+    for (const cf of this.confetti) {
+      cf.x += cf.vx * dt;
+      cf.y += cf.vy * dt;
+      cf.rot += cf.vRot * dt;
+      if (cf.y > this.height + 20) {
+        cf.y = -15;
+        cf.x = Math.random() * this.width;
+      }
+    }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -1067,11 +1193,16 @@ export default class LudoPartyHost {
     if (this.phase === 'TURN_WAIT_ROLL') {
       if (activeSeat.isBot) {
         this.turnClock -= dt;
-        if (this.turnClock <= 14.35) {
+        if (this.turnClock <= TURN_CLOCK_SECONDS - 0.65) {
           this.startDiceRoll();
         }
       } else {
         this.turnClock -= dt;
+        const secCeil = Math.ceil(this.turnClock);
+        if (secCeil >= 1 && secCeil <= 3 && secCeil < this.lastClockBeep) {
+          this.lastClockBeep = secCeil;
+          this.engineApi?.sfx?.tick?.();
+        }
         if (this.turnClock <= 0) {
           this.startDiceRoll();
         }
@@ -1084,6 +1215,11 @@ export default class LudoPartyHost {
       }
     } else if (this.phase === 'TURN_PICK_TOKEN') {
       this.turnClock -= dt;
+      const secCeil = Math.ceil(this.turnClock);
+      if (secCeil >= 1 && secCeil <= 3 && secCeil < this.lastClockBeep) {
+        this.lastClockBeep = secCeil;
+        this.engineApi?.sfx?.tick?.();
+      }
       if (this.turnClock <= 0 && this.validMoves.length > 0) {
         this.executeMove(this.pickBestMoveForBot(this.validMoves));
       }
@@ -1092,6 +1228,7 @@ export default class LudoPartyHost {
       if (this.movingAnim.stepTimer <= 0) {
         const nextStep = this.movingAnim.steps[this.movingAnim.stepIdx];
         this.seats[this.movingAnim.seatIdx].tokens[this.movingAnim.tokenIndex] = nextStep;
+        this.engineApi?.sfx?.step?.();
         this.movingAnim.stepIdx += 1;
         this.movingAnim.stepTimer = 0.11;
 
@@ -1163,6 +1300,11 @@ export default class LudoPartyHost {
       ctx.lineWidth = 1;
       ctx.strokeRect(x, y, c, c);
 
+      if (this.chaosMode && POWER_TRACK_INDICES.has(i)) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.fillRect(x + 2, y + 2, c - 4, c - 4);
+      }
+
       if (c >= 20) {
         if (STAR_TRACK_INDICES.has(i)) {
           ctx.fillStyle = themeObj.starColor;
@@ -1170,6 +1312,12 @@ export default class LudoPartyHost {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText('★', x + c / 2, y + c / 2 + 1);
+        } else if (this.chaosMode && POWER_TRACK_INDICES.has(i)) {
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = `bold ${Math.round(c * 0.46)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('⚡', x + c / 2, y + c / 2 + 1);
         } else if (i === 0 || i === 13 || i === 26 || i === 39) {
           ctx.fillStyle = '#090d16';
           ctx.font = `bold ${Math.round(c * 0.36)}px sans-serif`;
@@ -1732,6 +1880,14 @@ export default class LudoPartyHost {
           ctx.stroke();
         }
 
+        if (item.seat.shields?.[item.tokenIndex]) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(px, py, radius + 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
         this.drawStyledToken(
           px,
           py,
@@ -1835,7 +1991,7 @@ export default class LudoPartyHost {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(
-      `🎲 LUDO PARTY  •  ${this.gameMode === 'quick' ? 'QUICK' : 'CLASSIC'}`,
+      `🎲 LUDO PARTY  •  ${this.gameMode === 'quick' ? 'QUICK' : 'CLASSIC'}${this.chaosMode ? '  •  ⚡ CHAOS' : ''}`,
       hudX,
       34
     );
@@ -1946,19 +2102,19 @@ export default class LudoPartyHost {
     }
 
     if (this.phase === 'TURN_WAIT_ROLL' || this.phase === 'TURN_PICK_TOKEN') {
-      const pct = Math.max(0, Math.min(1, this.turnClock / 15));
+      const pct = Math.max(0, Math.min(1, this.turnClock / TURN_CLOCK_SECONDS));
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.roundRect(hudX + 24, boxY + 144, hudW - 48, 12, 6);
       ctx.fill();
-      ctx.fillStyle = activeSeat.color;
+      ctx.fillStyle = this.turnClock <= 3 ? '#f43f5e' : activeSeat.color;
       ctx.beginPath();
       ctx.roundRect(hudX + 24, boxY + 144, (hudW - 48) * pct, 12, 6);
       ctx.fill();
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = this.turnClock <= 3 ? '#fda4af' : '#94a3b8';
       ctx.font = '600 12px sans-serif';
-      ctx.fillText(`Timer giliran: ${Math.ceil(Math.max(0, this.turnClock))} detik`, hudX + 24, boxY + 168);
+      ctx.fillText(`Shot Clock: ${Math.ceil(Math.max(0, this.turnClock))} detik`, hudX + 24, boxY + 168);
     } else {
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 13px sans-serif';
@@ -1973,6 +2129,15 @@ export default class LudoPartyHost {
 
     ctx.fillStyle = 'rgba(7, 11, 20, 0.84)';
     ctx.fillRect(0, 0, width, height);
+
+    for (const cf of this.confetti) {
+      ctx.save();
+      ctx.translate(cf.x, cf.y);
+      ctx.rotate(cf.rot);
+      ctx.fillStyle = cf.color;
+      ctx.fillRect(-cf.size / 2, -cf.size / 3, cf.size, (cf.size * 2) / 3);
+      ctx.restore();
+    }
 
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();

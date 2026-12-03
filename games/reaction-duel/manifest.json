@@ -1,0 +1,9 @@
+{
+  "id": "reaction-duel",
+  "name": "Adu Refleks (8P)",
+  "icon": "⚡",
+  "description": "Adu cepat hingga 8 HP! Waspada lampu tipuan, tap tercepat saat HIJAU menyala!",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "controllerType": "reaction-pad"
+}

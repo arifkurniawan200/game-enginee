@@ -137,12 +137,21 @@
           ROOM: <strong id="hud-room-code">----</strong>
         </span>
       </div>
-      <button
-        id="back-lobby-btn"
-        class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
-      >
-        Kembali ke Lobby
-      </button>
+      <div class="flex items-center gap-2">
+        <button
+          id="sound-toggle-btn"
+          type="button"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition cursor-pointer"
+        >
+          🔊 Suara ON
+        </button>
+        <button
+          id="back-lobby-btn"
+          class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+        >
+          Kembali ke Lobby
+        </button>
+      </div>
     </header>
     <div class="flex-1 flex items-center justify-center p-3 overflow-hidden">
       <div class="relative w-full max-w-[1280px] max-h-full aspect-video rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl overflow-hidden">
