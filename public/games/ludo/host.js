@@ -112,6 +112,9 @@ export default class LudoPartyHost {
     this.animTime = 0;
     this.particles = [];
     this.slotEmotes = new Map(); // playerSlot -> { emoji, timer }
+    this.boardPopups = []; // { x, y, emoji, caption, color, life, maxLife }
+    this.reactionPrompts = new Map(); // playerSlot -> { id, kind, title, emoteIds, expiresAt }
+    this.reactionSeq = 1;
 
     // Pre-game setup state
     this.screen = 'MAIN_MENU'; // MAIN_MENU | RULES | MATCH_SETUP | PLAYING | GAME_OVER
@@ -120,7 +123,7 @@ export default class LudoPartyHost {
     this.fillBots = true;
 
     // Human roster (up to 4 seats)
-    this.humans = new Map(); // slot -> { slot, nickname, seatIdx, ready }
+    this.humans = new Map(); // slot -> { slot, nickname, seatIdx, ready, tokenShape, tokenIcon }
     const sorted = [...(initialPlayers || [])].sort((a, b) => a.slot - b.slot);
     sorted.forEach((p, idx) => {
       if (idx < 4) {
@@ -129,6 +132,8 @@ export default class LudoPartyHost {
           nickname: p.nickname,
           seatIdx: idx,
           ready: false,
+          tokenShape: 'classic',
+          tokenIcon: 'number',
         });
       }
     });
@@ -201,6 +206,8 @@ export default class LudoPartyHost {
       nickname: player.nickname,
       seatIdx: freeSeat,
       ready: false,
+      tokenShape: 'classic',
+      tokenIcon: 'number',
     });
 
     if (this.screen === 'PLAYING') {
@@ -210,6 +217,8 @@ export default class LudoPartyHost {
         seat.isBot = false;
         seat.humanSlot = player.slot;
         seat.nickname = player.nickname;
+        seat.tokenShape = 'classic';
+        seat.tokenIcon = 'number';
         this.slotToSeat.set(player.slot, seat.seatIdx);
         this.ticker = `${player.nickname} masuk ke kursi ${this.theme.seats[freeSeat].name}!`;
       }
@@ -219,6 +228,7 @@ export default class LudoPartyHost {
 
   onPlayerLeft(playerSlot) {
     this.humans.delete(playerSlot);
+    this.reactionPrompts.delete(playerSlot);
     if (this.screen === 'PLAYING') {
       const seatIdx = this.slotToSeat.get(playerSlot);
       if (seatIdx !== undefined) {
@@ -228,14 +238,48 @@ export default class LudoPartyHost {
         seat.isBot = true;
         seat.humanSlot = null;
         seat.nickname = `Bot ${st.name}`;
+        seat.tokenShape = 'pawn';
+        seat.tokenIcon = '🤖';
         this.ticker = `Pemain keluar — diambil alih oleh ${seat.nickname}.`;
       }
     }
     this.syncAllPhones();
   }
 
+  spawnBoardPopup(x, y, emoji, caption, color) {
+    // Keep popup comfortably inside the board frame
+    const clampedX = Math.max(this.boardX + 75, Math.min(this.boardX + this.cell * 15 - 75, x));
+    const clampedY = Math.max(this.boardY + 60, Math.min(this.boardY + this.cell * 15 - 30, y));
+    this.boardPopups.push({
+      x: clampedX,
+      y: clampedY,
+      emoji,
+      caption: caption || '',
+      color: color || '#ffffff',
+      life: 2.5,
+      maxLife: 2.5,
+    });
+  }
+
+  getSeatPopupAnchor(seat) {
+    // Anchor popup over the player's last moved token, or any active token on board
+    const idx = seat.lastMovedToken ?? 0;
+    const step = seat.tokens[idx] ?? -1;
+    const [gx, gy] = this.getTokenGridPos(seat.seatIdx, idx, step);
+    return this.getCellCenter(gx, gy);
+  }
+
   onEmote(playerSlot, emoji) {
-    this.slotEmotes.set(playerSlot, { emoji, timer: 2.3 });
+    this.slotEmotes.set(playerSlot, { emoji, timer: 2.6 });
+
+    if (this.screen === 'PLAYING') {
+      const seatIdx = this.slotToSeat.get(playerSlot);
+      if (seatIdx !== undefined) {
+        const seat = this.seats[seatIdx];
+        const anchor = this.getSeatPopupAnchor(seat);
+        this.spawnBoardPopup(anchor.x, anchor.y - 16, emoji, seat.nickname, seat.color);
+      }
+    }
   }
 
   onPlayerAction(playerSlot, payload) {
@@ -279,6 +323,22 @@ export default class LudoPartyHost {
         const clean = String(payload.nickname || '').trim().slice(0, 16);
         if (!clean) return;
         human.nickname = clean;
+        this.syncAllPhones();
+        break;
+      }
+
+      case 'SET_TOKEN_STYLE': {
+        if (this.screen !== 'MATCH_SETUP') return;
+        const human = this.humans.get(playerSlot);
+        if (!human) return;
+        const validShapes = new Set(['classic', 'pawn', 'star', 'diamond', 'hex']);
+        const validIcons = new Set(['number', '🚀', '🐱', '🦊', '🤖', '👾', '👑', '⚡', '🔥', '💎']);
+        if (payload.shape && validShapes.has(payload.shape)) {
+          human.tokenShape = payload.shape;
+        }
+        if (payload.icon && validIcons.has(payload.icon)) {
+          human.tokenIcon = payload.icon;
+        }
         this.syncAllPhones();
         break;
       }
@@ -328,6 +388,8 @@ export default class LudoPartyHost {
 
   startMatch() {
     this.slotToSeat.clear();
+    this.reactionPrompts.clear();
+    this.boardPopups = [];
     this.seats = [];
     this.tokenCount = this.gameMode === 'quick' ? 2 : 4;
 
@@ -351,6 +413,9 @@ export default class LudoPartyHost {
         color: st.color,
         dark: st.dark,
         startTrack: st.startTrack,
+        tokenShape: human ? human.tokenShape : 'pawn',
+        tokenIcon: human ? human.tokenIcon : '🤖',
+        lastMovedToken: 0,
         score: 0,
         consecutiveSixes: 0,
         tokens: initialTokens,
@@ -411,6 +476,23 @@ export default class LudoPartyHost {
     }
   }
 
+  setReactionPrompt(playerSlot, kind, title, emoteIds) {
+    if (playerSlot === null || playerSlot === undefined) return;
+    this.reactionPrompts.set(playerSlot, {
+      id: this.reactionSeq++,
+      kind,
+      title,
+      emoteIds,
+      timer: 5.5,
+    });
+  }
+
+  getActiveReactionPrompt(playerSlot) {
+    const p = this.reactionPrompts.get(playerSlot);
+    if (!p || p.timer <= 0) return null;
+    return { id: p.id, kind: p.kind, title: p.title, emoteIds: p.emoteIds };
+  }
+
   syncAllPhones(vibrateMap = {}) {
     if (!this.engineApi?.sendToPlayer) return;
     const themeSeats = this.theme.seats;
@@ -447,6 +529,8 @@ export default class LudoPartyHost {
           myColor: themeSeats[h.seatIdx].color,
           myNickname: h.nickname,
           myReady: h.ready,
+          myTokenShape: h.tokenShape,
+          myTokenIcon: h.tokenIcon,
           colors: colorsPayload,
           boardTheme: this.boardTheme,
           gameMode: this.gameMode,
@@ -463,6 +547,7 @@ export default class LudoPartyHost {
     for (const seat of this.seats) {
       if (seat.humanSlot === null) continue;
       const vib = vibrateMap[seat.humanSlot] || 0;
+      const reactionPrompt = this.getActiveReactionPrompt(seat.humanSlot);
 
       if (this.screen === 'GAME_OVER') {
         const winner = this.seats[this.winnerSeat];
@@ -480,9 +565,11 @@ export default class LudoPartyHost {
             phase: 'GAME_OVER',
             myColor: seat.color,
             myNickname: seat.nickname,
+            myTokenIcon: seat.tokenIcon,
             winnerSlot: winner.humanSlot,
             winnerName: winner.nickname,
             rankText: `Peringkat #${rank} • Skor ${seat.score}`,
+            reactionPrompt,
           },
           vib
         );
@@ -496,7 +583,9 @@ export default class LudoPartyHost {
             {
               phase: 'ROLL',
               myColor: seat.color,
+              myTokenIcon: seat.tokenIcon,
               hint: seat.consecutiveSixes > 0 ? 'Bonus lempar angka 6!' : 'Ketuk untuk melempar dadu',
+              reactionPrompt,
             },
             vib
           );
@@ -506,9 +595,11 @@ export default class LudoPartyHost {
             {
               phase: 'PICK_TOKEN',
               myColor: seat.color,
+              myTokenIcon: seat.tokenIcon,
               dice: this.dice,
               tokenCount: this.tokenCount,
               validMoves: this.validMoves,
+              reactionPrompt,
             },
             vib
           );
@@ -518,9 +609,11 @@ export default class LudoPartyHost {
             {
               phase: 'WAIT',
               myColor: seat.color,
+              myTokenIcon: seat.tokenIcon,
               turnTitle: 'Giliran Kamu',
               message: this.phase === 'DICE_ROLLING' ? 'Mengocok dadu...' : 'Menggerakkan bidak...',
               dice: this.phase === 'DICE_ROLLING' ? null : this.dice,
+              reactionPrompt,
             },
             vib
           );
@@ -531,9 +624,11 @@ export default class LudoPartyHost {
           {
             phase: 'WAIT',
             myColor: seat.color,
+            myTokenIcon: seat.tokenIcon,
             turnTitle: `Giliran ${themeSeats[activeSeat.seatIdx].name}`,
             message: `${activeSeat.nickname} sedang bermain...`,
             dice: this.phase === 'TURN_PICK_TOKEN' || this.phase === 'TOKEN_MOVING' ? this.dice : null,
+            reactionPrompt,
           },
           vib
         );
@@ -635,6 +730,52 @@ export default class LudoPartyHost {
     return hits;
   }
 
+  /**
+   * Returns opponent seat indices whose token is 1..6 tiles behind our token on a vulnerable square.
+   */
+  findThreateningOpponents(mySeatIdx, step) {
+    if (step < 0 || step > 50) return [];
+    const myTrack = this.getTrackIndex(mySeatIdx, step);
+    if (SAFE_TRACK_INDICES.has(myTrack)) return [];
+
+    const chasers = new Set();
+    for (const other of this.seats) {
+      if (!other.active || other.seatIdx === mySeatIdx) continue;
+      for (let t = 0; t < other.tokens.length; t++) {
+        const otherStep = other.tokens[t];
+        if (otherStep < 0 || otherStep > 50) continue;
+        const otherTrack = this.getTrackIndex(other.seatIdx, otherStep);
+        const distBehind = (myTrack - otherTrack + 52) % 52;
+        if (distBehind >= 1 && distBehind <= 6) {
+          chasers.add(other.seatIdx);
+        }
+      }
+    }
+    return Array.from(chasers);
+  }
+
+  /**
+   * Returns opponent seat indices whose token we jumped over during fromStep -> toStep.
+   */
+  findPassedOpponents(mySeatIdx, fromStep, toStep) {
+    if (fromStep < 0 || toStep <= fromStep + 1) return [];
+    const passed = new Set();
+    const maxStep = Math.min(toStep - 1, 50);
+
+    for (let s = fromStep + 1; s <= maxStep; s++) {
+      const trackIdx = this.getTrackIndex(mySeatIdx, s);
+      for (const other of this.seats) {
+        if (!other.active || other.seatIdx === mySeatIdx) continue;
+        for (let t = 0; t < other.tokens.length; t++) {
+          if (this.getTrackIndex(other.seatIdx, other.tokens[t]) === trackIdx) {
+            passed.add(other.seatIdx);
+          }
+        }
+      }
+    }
+    return Array.from(passed);
+  }
+
   pickBestMoveForBot(moves) {
     return [...moves].sort((a, b) => {
       const score = (m) =>
@@ -708,6 +849,9 @@ export default class LudoPartyHost {
       }
     }
 
+    const chasersBefore = this.findThreateningOpponents(this.turnSeat, move.fromStep);
+    const passedOpponents = this.findPassedOpponents(this.turnSeat, move.fromStep, move.toStep);
+
     this.movingAnim = {
       seatIdx: this.turnSeat,
       tokenIndex: move.tokenIndex,
@@ -716,6 +860,8 @@ export default class LudoPartyHost {
       stepTimer: 0.11,
       fromStep: move.fromStep,
       toStep: move.toStep,
+      chasersBefore,
+      passedOpponents,
     };
 
     this.ticker = `${seat.nickname} menggerakkan Bidak #${move.tokenIndex + 1}...`;
@@ -728,6 +874,7 @@ export default class LudoPartyHost {
     const seat = this.seats[anim.seatIdx];
     const finalStep = anim.toStep;
     seat.tokens[anim.tokenIndex] = finalStep;
+    seat.lastMovedToken = anim.tokenIndex;
     seat.score += anim.fromStep === -1 ? 10 : this.dice * 2;
 
     const vibrateMap = {};
@@ -741,15 +888,82 @@ export default class LudoPartyHost {
         seat.score += 50 * hits.length;
         const coords = this.getCellCenter(MAIN_TRACK[trackIdx][0], MAIN_TRACK[trackIdx][1]);
         this.spawnBurst(coords.x, coords.y, seat.color);
+        this.spawnBoardPopup(coords.x, coords.y - 18, '💥', `${seat.nickname} MAKAN!`, seat.color);
 
+        const victimNames = [];
         for (const h of hits) {
           const victim = this.seats[h.seatIdx];
           victim.tokens[h.tokenIndex] = -1;
+          victimNames.push(victim.nickname);
           if (victim.humanSlot !== null) {
             vibrateMap[victim.humanSlot] = 220;
+            this.setReactionPrompt(
+              victim.humanSlot,
+              'VICTIM',
+              `💀 Bidakmu dimakan ${seat.nickname}! Balas emote:`,
+              [1, 7, 8, 0] // 😭 😡 😱 😂
+            );
+          } else {
+            const vAnchor = this.getSeatPopupAnchor(victim);
+            this.spawnBoardPopup(vAnchor.x, vAnchor.y - 12, '😭', victim.nickname, victim.color);
           }
         }
-        this.ticker = `⚔️ ${seat.nickname} menendang bidak lawan! (+50 & Bonus)`;
+
+        if (seat.humanSlot !== null) {
+          vibrateMap[seat.humanSlot] = 45;
+          this.setReactionPrompt(
+            seat.humanSlot,
+            'CAPTURE',
+            `⚔️ Kamu makan ${victimNames[0]}! Kirim emote:`,
+            [4, 0, 2, 9] // 😈 😂 🔥 👋
+          );
+        } else {
+          this.spawnBoardPopup(coords.x + 28, coords.y - 44, '😈', seat.nickname, seat.color);
+        }
+
+        this.ticker = `⚔️ ${seat.nickname} memakan bidak ${victimNames[0]}! (+50 & Bonus)`;
+      }
+    }
+
+    // Detect ESCAPE / DODGE (escaped from chasers 1..6 tiles behind into safety, or jumped over an opponent!)
+    if (!didCapture && anim.fromStep >= 0) {
+      const chasersAfter = this.findThreateningOpponents(seat.seatIdx, finalStep);
+      const escapedChaser =
+        anim.chasersBefore.length > 0 &&
+        (finalStep > 50 ||
+          SAFE_TRACK_INDICES.has(this.getTrackIndex(seat.seatIdx, finalStep)) ||
+          chasersAfter.length === 0);
+      const jumpedOpponent = anim.passedOpponents.length > 0;
+
+      if (escapedChaser || jumpedOpponent) {
+        const rivalSeatIdx = escapedChaser ? anim.chasersBefore[0] : anim.passedOpponents[0];
+        const rival = this.seats[rivalSeatIdx];
+        const [gx, gy] = this.getTokenGridPos(seat.seatIdx, anim.tokenIndex, finalStep);
+        const pos = this.getCellCenter(gx, gy);
+
+        this.spawnBoardPopup(pos.x, pos.y - 18, '💨', `${seat.nickname} LOLOS!`, seat.color);
+
+        if (seat.humanSlot !== null) {
+          this.setReactionPrompt(
+            seat.humanSlot,
+            'ESCAPE',
+            `💨 Nyaris! Lolos dari ${rival.nickname}! Kirim emote:`,
+            [5, 6, 0, 8] // 😎 😜 😂 😱
+          );
+        } else {
+          this.spawnBoardPopup(pos.x + 26, pos.y - 42, '😎', seat.nickname, seat.color);
+        }
+
+        if (rival.humanSlot !== null) {
+          this.setReactionPrompt(
+            rival.humanSlot,
+            'ESCAPE_MISS',
+            `😤 ${seat.nickname} lolos dari bidakmu! Kirim emote:`,
+            [7, 1, 8, 3] // 😡 😭 😱 👏
+          );
+        }
+
+        this.ticker = `💨 ${seat.nickname} berhasil lolos dari kejaran ${rival.nickname}!`;
       }
     }
 
@@ -758,6 +972,7 @@ export default class LudoPartyHost {
       const fCoord = FINISH_COORDS[seat.seatIdx];
       const pt = this.getCellCenter(fCoord[0], fCoord[1]);
       this.spawnBurst(pt.x, pt.y, seat.color);
+      this.spawnBoardPopup(pt.x, pt.y - 16, '🏁', `${seat.nickname} +100`, seat.color);
       this.ticker = `🏁 Bidak #${anim.tokenIndex + 1} milik ${seat.nickname} masuk FINISH! (+100)`;
     }
 
@@ -827,9 +1042,21 @@ export default class LudoPartyHost {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
+    for (let i = this.boardPopups.length - 1; i >= 0; i--) {
+      const bp = this.boardPopups[i];
+      bp.life -= dt;
+      bp.y -= 14 * dt;
+      if (bp.life <= 0) this.boardPopups.splice(i, 1);
+    }
+
     for (const [slot, em] of this.slotEmotes.entries()) {
       em.timer -= dt;
       if (em.timer <= 0) this.slotEmotes.delete(slot);
+    }
+
+    for (const [slot, rp] of this.reactionPrompts.entries()) {
+      rp.timer -= dt;
+      if (rp.timer <= 0) this.reactionPrompts.delete(slot);
     }
 
     if (this.screen !== 'PLAYING') return;
@@ -1241,19 +1468,13 @@ export default class LudoPartyHost {
       ctx.lineWidth = human ? 3.5 : 2;
       ctx.stroke();
 
-      // Color bar header
-      ctx.fillStyle = st.color;
-      ctx.beginPath();
-      ctx.roundRect(x + 18, y + 18, 56, 56, 16);
-      ctx.fill();
-
-      ctx.fillStyle = '#090d16';
-      ctx.font = '900 22px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`P${idx + 1}`, x + 46, y + 46);
+      // Custom Token Live Preview inside the Setup Card
+      const previewShape = human ? human.tokenShape : 'pawn';
+      const previewIcon = human ? human.tokenIcon : this.fillBots ? '🤖' : 'number';
+      this.drawStyledToken(x + 48, y + 48, 25, st.color, previewShape, previewIcon, `P${idx + 1}`, false);
 
       ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = st.color;
       ctx.font = '800 13px sans-serif';
       ctx.fillText(`WARNA ${st.name.toUpperCase()}`, x + 90, y + 32);
@@ -1364,6 +1585,109 @@ export default class LudoPartyHost {
     });
   }
 
+  traceTokenShapePath(px, py, r, shape) {
+    const { ctx } = this;
+    ctx.beginPath();
+
+    if (shape === 'diamond') {
+      ctx.moveTo(px, py - r * 1.15);
+      ctx.lineTo(px + r * 1.05, py);
+      ctx.lineTo(px, py + r * 1.15);
+      ctx.lineTo(px - r * 1.05, py);
+      ctx.closePath();
+      return;
+    }
+
+    if (shape === 'hex') {
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i - Math.PI / 6;
+        const vx = px + Math.cos(a) * r * 1.08;
+        const vy = py + Math.sin(a) * r * 1.08;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      return;
+    }
+
+    if (shape === 'star') {
+      const spikes = 5;
+      const outer = r * 1.18;
+      const inner = r * 0.62;
+      for (let i = 0; i < spikes * 2; i++) {
+        const rad = i % 2 === 0 ? outer : inner;
+        const a = (Math.PI * i) / spikes - Math.PI / 2;
+        const vx = px + Math.cos(a) * rad;
+        const vy = py + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      return;
+    }
+
+    if (shape === 'pawn') {
+      // Board-game pawn pin silhouette
+      ctx.arc(px, py - r * 0.35, r * 0.62, Math.PI * 0.85, Math.PI * 0.15, false);
+      ctx.lineTo(px + r * 0.88, py + r * 0.92);
+      ctx.quadraticCurveTo(px, py + r * 1.12, px - r * 0.88, py + r * 0.92);
+      ctx.closePath();
+      return;
+    }
+
+    // Default: classic circle
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+  }
+
+  drawStyledToken(px, py, radius, color, shape, icon, numLabel, compact = false) {
+    const { ctx } = this;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    this.traceTokenShapePath(px, py + 3, radius, shape);
+    ctx.fill();
+
+    // Main body
+    ctx.fillStyle = color;
+    this.traceTokenShapePath(px, py, radius, shape);
+    ctx.fill();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = compact ? 1.8 : 2.5;
+    ctx.stroke();
+
+    // Content (custom emoji icon or number)
+    const hasCustomIcon = icon && icon !== 'number';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (hasCustomIcon) {
+      ctx.font = `${Math.round(radius * (compact ? 1.05 : 1.15))}px sans-serif`;
+      ctx.fillText(icon, px, py + (shape === 'pawn' ? 2 : 1));
+
+      // Small corner badge showing token number (1..4) so picking from phone stays clear
+      if (!compact && numLabel && numLabel.length === 1) {
+        const bx = px + radius * 0.68;
+        const by = py + radius * 0.62;
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 10px sans-serif';
+        ctx.fillText(numLabel, bx, by + 0.5);
+      }
+    } else {
+      ctx.fillStyle = '#090d16';
+      ctx.font = `900 ${Math.round(radius * (compact ? 0.95 : 0.9))}px sans-serif`;
+      ctx.fillText(String(numLabel), px, py + (shape === 'pawn' ? 2 : 1));
+    }
+  }
+
   renderTokens() {
     const { ctx, cell: c } = this;
     const groups = new Map();
@@ -1404,30 +1728,73 @@ export default class LudoPartyHost {
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(px, py, radius + 5, 0, Math.PI * 2);
+          ctx.arc(px, py, radius + 6, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.beginPath();
-        ctx.arc(px, py + 3, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = item.seat.color;
-        ctx.beginPath();
-        ctx.arc(px, py, radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#090d16';
-        ctx.font = `900 ${count > 1 ? 11 : 14}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(item.tokenIndex + 1), px, py + 1);
+        this.drawStyledToken(
+          px,
+          py,
+          radius,
+          item.seat.color,
+          item.seat.tokenShape || 'classic',
+          item.seat.tokenIcon || 'number',
+          String(item.tokenIndex + 1),
+          count > 1
+        );
       });
+    }
+  }
+
+  renderBoardPopups() {
+    const { ctx } = this;
+    for (const bp of this.boardPopups) {
+      const alpha = Math.min(1, bp.life / 0.55);
+      const progress = 1 - bp.life / bp.maxLife;
+      const scale = progress < 0.12 ? 0.7 + (progress / 0.12) * 0.38 : 1;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.translate(bp.x, bp.y);
+      ctx.scale(scale, scale);
+
+      const hasCap = Boolean(bp.caption);
+      const boxW = hasCap ? Math.max(108, bp.caption.length * 8.5 + 54) : 64;
+      const boxH = 44;
+
+      // Speech bubble card
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-boxW / 2, -boxH, boxW, boxH, 22);
+      ctx.fill();
+      ctx.strokeStyle = bp.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Tail pointer
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(7, 0);
+      ctx.lineTo(0, 9);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (hasCap) {
+        ctx.font = '24px sans-serif';
+        ctx.fillText(bp.emoji, -boxW / 2 + 24, -boxH / 2 + 1);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(bp.caption.slice(0, 16), -boxW / 2 + 44, -boxH / 2 + 1);
+      } else {
+        ctx.font = '26px sans-serif';
+        ctx.fillText(bp.emoji, 0, -boxH / 2 + 1);
+      }
+
+      ctx.restore();
     }
   }
 
@@ -1490,19 +1857,22 @@ export default class LudoPartyHost {
       ctx.lineWidth = isTurn ? 3 : 1.5;
       ctx.stroke();
 
-      ctx.fillStyle = seat.color;
-      ctx.beginPath();
-      ctx.roundRect(hudX + 14, y + 15, 52, 52, 12);
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-      ctx.font = '900 20px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`P${i + 1}`, hudX + 40, y + 41);
+      // Custom token mini icon in HUD avatar
+      this.drawStyledToken(
+        hudX + 40,
+        y + 41,
+        22,
+        seat.color,
+        seat.tokenShape || 'classic',
+        seat.tokenIcon || 'number',
+        `P${i + 1}`,
+        false
+      );
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 18px sans-serif';
       ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
       ctx.fillText(seat.active ? seat.nickname : 'Tidak Aktif', hudX + 82, y + 29);
 
       ctx.fillStyle = '#94a3b8';
@@ -1592,7 +1962,7 @@ export default class LudoPartyHost {
     } else {
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 13px sans-serif';
-      ctx.fillText('Kirim emote dari HP kapan saja! 😂 😭 🔥 👏', hudX + 24, boxY + 166);
+      ctx.fillText('Makan atau lolos dari lawan untuk kirim reaksi instan! 😈 😎', hudX + 24, boxY + 166);
     }
   }
 
@@ -1658,6 +2028,7 @@ export default class LudoPartyHost {
     }
     ctx.globalAlpha = 1;
 
+    this.renderBoardPopups();
     this.renderHud();
     this.renderVictoryOverlay();
   }

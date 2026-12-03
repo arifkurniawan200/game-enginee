@@ -51,6 +51,8 @@ let currentGame = null;
 let availableGames = [];
 let ludoState = { phase: 'WAIT', message: 'Memuat permainan...' };
 let draftNickname = '';
+let dismissedReactionId = null;
+let reactionHideTimeout = null;
 const cooldownUntil = new Map();
 let lastEmoteAt = 0;
 
@@ -80,17 +82,17 @@ function sendBinaryInput(actionNameOrCode, pressed) {
 
 function sendEmote(emoteId) {
   const now = performance.now();
-  if (now - lastEmoteAt < 450) return;
+  if (now - lastEmoteAt < 350) return;
   lastEmoteAt = now;
   if (ws.readyState === WebSocket.OPEN) {
-    navigator.vibrate?.(12);
+    navigator.vibrate?.(14);
     ws.send(encodeClientEmote(emoteId));
   }
 }
 
 function renderEmoteButtons(container, compact = false) {
   container.innerHTML = '';
-  EMOTES.forEach((emoji, idx) => {
+  EMOTES.slice(0, 4).forEach((emoji, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = compact
@@ -413,6 +415,77 @@ function renderLudoPad() {
     });
     playerBox.appendChild(nameRow);
 
+    // Custom Token Shape Picker
+    const shapeWrap = document.createElement('div');
+    shapeWrap.className = 'space-y-1.5';
+    shapeWrap.innerHTML = `<span class="block text-[10px] font-bold uppercase tracking-widest text-indigo-200">Bentuk Bidak</span>`;
+    const shapeRow = document.createElement('div');
+    shapeRow.className = 'grid grid-cols-5 gap-1.5';
+    const shapes = [
+      { id: 'classic', label: '●', title: 'Bulat' },
+      { id: 'pawn', label: '♟', title: 'Pion' },
+      { id: 'star', label: '★', title: 'Bintang' },
+      { id: 'diamond', label: '◆', title: 'Berlian' },
+      { id: 'hex', label: '⬡', title: 'Hex' },
+    ];
+    for (const sh of shapes) {
+      const active = (state.myTokenShape || 'classic') === sh.id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `py-1.5 rounded-xl border text-center transition ${
+        active
+          ? 'bg-amber-400 text-slate-950 border-amber-200 font-black'
+          : 'bg-white/5 text-slate-200 border-white/15 active:scale-95'
+      }`;
+      b.innerHTML = `<div class="text-sm leading-none">${sh.label}</div><div class="text-[9px] mt-0.5">${sh.title}</div>`;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'SET_TOKEN_STYLE', shape: sh.id });
+      });
+      shapeRow.appendChild(b);
+    }
+    shapeWrap.appendChild(shapeRow);
+    playerBox.appendChild(shapeWrap);
+
+    // Custom Token Icon / Character Picker
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'space-y-1.5';
+    iconWrap.innerHTML = `<span class="block text-[10px] font-bold uppercase tracking-widest text-indigo-200">Ikon Bidak</span>`;
+    const iconRow = document.createElement('div');
+    iconRow.className = 'grid grid-cols-5 gap-1.5';
+    const icons = [
+      { id: 'number', label: '123' },
+      { id: '🚀', label: '🚀' },
+      { id: '🐱', label: '🐱' },
+      { id: '🦊', label: '🦊' },
+      { id: '🤖', label: '🤖' },
+      { id: '👾', label: '👾' },
+      { id: '👑', label: '👑' },
+      { id: '⚡', label: '⚡' },
+      { id: '🔥', label: '🔥' },
+      { id: '💎', label: '💎' },
+    ];
+    for (const ic of icons) {
+      const active = (state.myTokenIcon || 'number') === ic.id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `py-1.5 rounded-xl border text-sm font-black transition ${
+        active
+          ? 'bg-white text-slate-950 border-amber-300 shadow'
+          : 'bg-white/5 text-slate-200 border-white/15 active:scale-95'
+      }`;
+      b.textContent = ic.label;
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        navigator.vibrate?.(10);
+        sendPlayerAction({ kind: 'SET_TOKEN_STYLE', icon: ic.id });
+      });
+      iconRow.appendChild(b);
+    }
+    iconWrap.appendChild(iconRow);
+    playerBox.appendChild(iconWrap);
+
     // Ready Toggle Button
     const readyBtn = document.createElement('button');
     readyBtn.type = 'button';
@@ -543,6 +616,59 @@ function renderLudoPad() {
     return;
   }
 
+  // Helper: Contextual Quick-Reaction Banner when player eats an opponent, gets eaten, or escapes!
+  const prompt = state.reactionPrompt;
+  if (prompt && prompt.id && prompt.id !== dismissedReactionId) {
+    const banner = document.createElement('div');
+    const borderClass =
+      prompt.kind === 'CAPTURE'
+        ? 'border-amber-400 bg-amber-500/20'
+        : prompt.kind === 'VICTIM'
+        ? 'border-rose-400 bg-rose-500/20'
+        : 'border-cyan-400 bg-cyan-500/20';
+
+    banner.className = `rounded-3xl border-2 ${borderClass} p-3.5 space-y-2.5 shadow-2xl`;
+    banner.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-black text-white">${prompt.title}</span>
+        <button type="button" class="dismiss-btn text-[10px] font-bold text-slate-300 px-2 py-0.5 rounded-lg bg-white/10">Tutup</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2 emote-prompt-grid"></div>
+    `;
+
+    banner.querySelector('.dismiss-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dismissedReactionId = prompt.id;
+      renderLudoPad();
+    });
+
+    const emoteGrid = banner.querySelector('.emote-prompt-grid');
+    for (const emoteId of prompt.emoteIds || [0, 1, 2, 3]) {
+      const emoji = EMOTES[emoteId];
+      if (!emoji) continue;
+      const eb = document.createElement('button');
+      eb.type = 'button';
+      eb.className =
+        'py-2 rounded-2xl bg-slate-950/75 border border-white/25 text-2xl active:scale-90 transition shadow';
+      eb.textContent = emoji;
+      eb.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        sendEmote(emoteId);
+        dismissedReactionId = prompt.id;
+        renderLudoPad();
+      });
+      emoteGrid.appendChild(eb);
+    }
+
+    if (reactionHideTimeout) clearTimeout(reactionHideTimeout);
+    reactionHideTimeout = setTimeout(() => {
+      dismissedReactionId = prompt.id;
+      if (currentGame?.controllerType === 'ludo-pad') renderLudoPad();
+    }, 5500);
+
+    dynamicPad.appendChild(banner);
+  }
+
   // 4. GAMEPLAY: ROLL DICE
   if (state.phase === 'ROLL') {
     const info = document.createElement('div');
@@ -555,7 +681,7 @@ function renderLudoPad() {
     const rollBtn = document.createElement('button');
     rollBtn.type = 'button';
     rollBtn.className =
-      'w-full h-48 rounded-3xl border-2 border-white/40 text-slate-950 shadow-[0_8px_0_rgba(15,23,42,0.6)] active:translate-y-1 flex flex-col items-center justify-center gap-2 transition';
+      'w-full h-44 rounded-3xl border-2 border-white/40 text-slate-950 shadow-[0_8px_0_rgba(15,23,42,0.6)] active:translate-y-1 flex flex-col items-center justify-center gap-2 transition';
     rollBtn.style.background = playerColor;
     rollBtn.innerHTML = `
       <span class="text-5xl">🎲</span>
@@ -589,6 +715,7 @@ function renderLudoPad() {
     const movesByIndex = new Map((state.validMoves || []).map((m) => [m.tokenIndex, m]));
     const tokenActions = [ACTION.TOKEN_0, ACTION.TOKEN_1, ACTION.TOKEN_2, ACTION.TOKEN_3];
     const tokenCount = state.tokenCount || 4;
+    const customIcon = state.myTokenIcon && state.myTokenIcon !== 'number' ? state.myTokenIcon : null;
 
     for (let i = 0; i < tokenCount; i++) {
       const move = movesByIndex.get(i);
@@ -600,8 +727,8 @@ function renderLudoPad() {
           'p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 shadow-[0_4px_0_rgba(15,23,42,0.7)] active:translate-y-0.5 transition bg-slate-950/80 text-white';
         btn.style.borderColor = move.captures ? '#fbbf24' : playerColor;
         btn.innerHTML = `
-          <span class="w-8 h-8 rounded-full flex items-center justify-center font-black text-sm text-slate-950" style="background:${playerColor}">
-            ${i + 1}
+          <span class="w-9 h-9 rounded-full flex items-center justify-center font-black text-base text-slate-950" style="background:${playerColor}">
+            ${customIcon || i + 1}
           </span>
           <span class="text-sm font-black mt-1">Bidak #${i + 1}</span>
           <span class="text-xs font-bold ${move.captures ? 'text-amber-300' : 'text-cyan-300'}">${move.label}</span>
@@ -616,8 +743,8 @@ function renderLudoPad() {
         btn.className =
           'p-4 rounded-2xl border border-white/10 bg-white/5 opacity-40 flex flex-col items-center justify-center gap-1';
         btn.innerHTML = `
-          <span class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm bg-slate-800 text-slate-400">
-            ${i + 1}
+          <span class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm bg-slate-800 text-slate-400">
+            ${customIcon || i + 1}
           </span>
           <span class="text-sm font-bold text-slate-400 mt-1">Bidak #${i + 1}</span>
           <span class="text-xs text-slate-500">Tidak bisa jalan</span>

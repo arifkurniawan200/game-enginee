@@ -13,7 +13,7 @@ export const BIN_OP = {
   PLAYER_EMOTE: 0x04, // Server -> Host: [BIN_OP.PLAYER_EMOTE, playerSlot, emoteId]
 };
 
-export const EMOTES = ['😂', '😭', '🔥', '👏'];
+export const EMOTES = ['😂', '😭', '🔥', '👏', '😈', '😎', '😜', '😡', '😱', '👋'];
 
 export const ACTION = {
   LEFT: 1,

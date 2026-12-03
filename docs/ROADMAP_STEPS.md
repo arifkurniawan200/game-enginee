@@ -24,4 +24,9 @@ Daftar tahapan pembangunan `game-enginee` yang tercatat di repository.
   - Jalur JSON generik `PLAYER_TO_HOST` / `PLAYER_ACTION` untuk konfigurasi menu/setup game
   - Layar `MAIN_MENU`, `RULES`, dan `MATCH_SETUP` (pilih warna eksklusif, edit nama real-time, toggle siap, 3 tema papan `neon`/`classic`/`candy` dengan live preview, mode `classic`/`quick`, toggle AI Bot ON/OFF)
   - Terverifikasi E2E & unit test untuk semua layar, color lock, edit nama, mode Quick, dan 3 tema papan
+- [x] **Step 8 — Custom Bidak Ludo & Reaksi Emoticon Makan / Lolos di Layar TV**
+  - Kustomisasi **Bentuk Bidak** (`classic`, `pawn`, `star`, `diamond`, `hex`) & **Ikon Bidak** (`123`, `🚀`, `🐱`, `🦊`, `🤖`, `👾`, `👑`, `⚡`, `🔥`, `💎`) per pemain di `MATCH_SETUP` dengan live preview di TV & HP
+  - Deteksi otomatis momen **Makan Bidak Lawan (`CAPTURE` / `VICTIM`)** dan **Lolos dari Kejaran / Melompati Lawan (`ESCAPE` / `ESCAPE_MISS`)**
+  - Banner reaksi emoticon instan di HP (dikirim via binary `0x03`) + **Comic Speech Bubble** besar yang muncul & melayang di atas papan TV
+
 
