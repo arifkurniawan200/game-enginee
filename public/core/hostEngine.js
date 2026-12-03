@@ -8,6 +8,8 @@ const hudGameNameEl = document.getElementById('hud-game-name');
 const qrImg = document.getElementById('qr-img');
 const joinUrlEl = document.getElementById('join-url');
 const gameListEl = document.getElementById('game-list');
+const selectedGameTitleEl = document.getElementById('selected-game-title');
+const selectedGameDescEl = document.getElementById('selected-game-desc');
 const playerListEl = document.getElementById('player-list');
 const playerCountEl = document.getElementById('player-count');
 const startBtn = document.getElementById('start-btn');
@@ -31,30 +33,37 @@ function sendJson(payload) {
   }
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
 function renderGames() {
+  const activeGame = availableGames.find((g) => g.id === selectedGameId) || availableGames[0];
+  selectedGameTitleEl.textContent = activeGame ? activeGame.name : 'Belum ada game';
+  selectedGameDescEl.textContent = activeGame?.description || '';
+
   gameListEl.innerHTML = '';
   for (const game of availableGames) {
     const isSelected = game.id === selectedGameId;
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = `text-left p-4 rounded-2xl border transition cursor-pointer ${
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
       isSelected
-        ? 'bg-cyan-500/15 border-cyan-400 shadow-lg shadow-cyan-500/10'
-        : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow'
+        : 'bg-white/5 text-indigo-100 border-white/15 hover:bg-white/10'
     }`;
-    card.innerHTML = `
-      <div class="flex items-center justify-between mb-1">
-        <span class="font-bold text-slate-100">${game.name}</span>
-        ${isSelected ? '<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950">Dipilih</span>' : ''}
-      </div>
-      <p class="text-xs text-slate-400 leading-relaxed">${game.description || ''}</p>
-    `;
-    card.addEventListener('click', () => {
+    pill.textContent = game.name;
+    pill.addEventListener('click', () => {
       selectedGameId = game.id;
       sendJson({ type: MSG.SELECT_GAME, gameId: game.id });
       renderGames();
+      renderPlayers();
     });
-    gameListEl.appendChild(card);
+    gameListEl.appendChild(pill);
   }
 }
 
@@ -64,20 +73,42 @@ function renderPlayers() {
   const minPlayers = selectedGame?.minPlayers ?? 1;
   startBtn.disabled = players.size < minPlayers || !selectedGameId;
 
-  if (players.size === 0) {
-    playerListEl.innerHTML = '<p class="text-slate-500 text-sm italic">Menunggu pemain scan QR code...</p>';
-    return;
-  }
+  const connectedList = Array.from(players.values());
+  const totalSlots = Math.max(8, Math.ceil(connectedList.length / 4) * 4);
 
   playerListEl.innerHTML = '';
-  for (const p of players.values()) {
-    const pill = document.createElement('div');
-    pill.className = 'flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-slate-950 border border-slate-800';
-    pill.innerHTML = `
-      <span class="w-3 h-3 rounded-full shrink-0" style="background:${p.color}"></span>
-      <span class="font-semibold text-sm text-slate-100">${p.nickname}</span>
-    `;
-    playerListEl.appendChild(pill);
+
+  for (let i = 0; i < totalSlots; i++) {
+    const p = connectedList[i];
+    if (p) {
+      const card = document.createElement('div');
+      card.className =
+        'player-card-enter relative rounded-2xl p-3.5 bg-slate-950/65 backdrop-blur-sm border-2 shadow-lg flex flex-col items-center text-center gap-2 min-h-[136px] justify-center';
+      card.style.borderColor = p.color;
+
+      const initial = escapeHtml((p.nickname || 'P').charAt(0).toUpperCase());
+      const safeName = escapeHtml(p.nickname);
+
+      card.innerHTML = `
+        <span class="absolute top-2 left-2.5 text-[11px] font-black opacity-75">P${i + 1}</span>
+        <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]"></span>
+        <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-xl font-black text-slate-950 mt-1 shadow-md" style="background:${p.color}">
+          ${initial}
+        </div>
+        <span class="font-extrabold text-sm text-white truncate w-full px-1">${safeName}</span>
+        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/10 text-indigo-100">Controller Siap</span>
+      `;
+      playerListEl.appendChild(card);
+    } else {
+      const empty = document.createElement('div');
+      empty.className =
+        'rounded-2xl p-3.5 border-2 border-dashed border-white/15 bg-white/5 flex flex-col items-center justify-center text-center gap-1 min-h-[136px]';
+      empty.innerHTML = `
+        <span class="text-xl font-light text-white/30">+</span>
+        <span class="text-xs font-semibold text-indigo-200/60">Slot P${i + 1}</span>
+      `;
+      playerListEl.appendChild(empty);
+    }
   }
 }
 

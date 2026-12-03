@@ -9,7 +9,9 @@ const roomInput = document.getElementById('room-input');
 const nicknameInput = document.getElementById('nickname-input');
 const joinError = document.getElementById('join-error');
 
-const playerColorDot = document.getElementById('player-color-dot');
+const waitingPlayerCard = document.getElementById('waiting-player-card');
+const waitingSlotLabel = document.getElementById('waiting-slot-label');
+const playerAvatar = document.getElementById('player-avatar');
 const playerNameBadge = document.getElementById('player-name-badge');
 const waitingGameName = document.getElementById('waiting-game-name');
 
@@ -59,7 +61,7 @@ function bindHoldButton(btn, actionName) {
   const release = (e) => {
     if (activePointerId === null || e.pointerId !== activePointerId) return;
     activePointerId = null;
-    btn.classList.remove('scale-95', 'brightness-125', 'border-cyan-400');
+    btn.classList.remove('translate-y-1', 'brightness-125', 'border-amber-400');
     sendBinaryInput(actionName, 0);
   };
 
@@ -68,7 +70,7 @@ function bindHoldButton(btn, actionName) {
     if (activePointerId !== null) return;
     activePointerId = e.pointerId;
     btn.setPointerCapture?.(e.pointerId);
-    btn.classList.add('scale-95', 'brightness-125', 'border-cyan-400');
+    btn.classList.add('translate-y-1', 'brightness-125', 'border-amber-400');
     navigator.vibrate?.(10);
     sendBinaryInput(actionName, 1);
   });
@@ -92,15 +94,14 @@ function bindTriggerButton(btn, actionCfg) {
       if (bar) {
         bar.style.transition = 'none';
         bar.style.width = '100%';
-        // Force reflow to restart CSS transition cleanly
         void bar.offsetWidth;
         bar.style.transition = `width ${cooldownMs}ms linear`;
         bar.style.width = '0%';
       }
     }
 
-    btn.classList.add('scale-95');
-    setTimeout(() => btn.classList.remove('scale-95'), 100);
+    btn.classList.add('translate-y-1', 'brightness-110');
+    setTimeout(() => btn.classList.remove('translate-y-1', 'brightness-110'), 100);
     navigator.vibrate?.(18);
     sendBinaryInput(action, 1);
   });
@@ -124,7 +125,7 @@ function renderControllerLayout(game) {
     btn.type = 'button';
     btn.setAttribute('aria-label', pad.ariaLabel || pad.action);
     btn.className =
-      'w-20 h-36 sm:w-28 sm:h-44 rounded-3xl bg-slate-900 border-2 border-slate-700 text-3xl sm:text-4xl font-black text-slate-100 flex items-center justify-center shadow-lg transition-transform';
+      'w-20 h-36 sm:w-28 sm:h-44 rounded-3xl bg-slate-950/80 border-2 border-white/20 text-3xl sm:text-4xl font-black text-white flex items-center justify-center shadow-[0_6px_0_rgba(15,23,42,0.9)] transition-transform';
     btn.textContent = pad.label;
     bindHoldButton(btn, pad.action);
     dpadContainer.appendChild(btn);
@@ -134,15 +135,15 @@ function renderControllerLayout(game) {
     const btn = document.createElement('button');
     btn.type = 'button';
     const isGravity = act.variant === 'anti-gravity';
-    btn.className = `relative overflow-hidden w-full max-w-[260px] h-40 sm:h-48 rounded-3xl border-2 flex flex-col items-center justify-center px-4 text-center shadow-2xl transition-transform ${
+    btn.className = `relative overflow-hidden w-full max-w-[260px] h-40 sm:h-48 rounded-3xl border-2 flex flex-col items-center justify-center px-4 text-center transition-transform ${
       isGravity
-        ? 'bg-gradient-to-br from-fuchsia-600 to-cyan-600 border-fuchsia-300/60 text-white'
-        : 'bg-cyan-500 border-cyan-300 text-slate-950'
+        ? 'bg-gradient-to-br from-fuchsia-500 to-cyan-500 border-white/40 text-white shadow-[0_6px_0_#4c1d95]'
+        : 'bg-gradient-to-r from-amber-400 to-orange-400 border-amber-200 text-slate-950 shadow-[0_6px_0_#b45309]'
     }`;
     btn.innerHTML = `
       <span class="text-xl sm:text-2xl font-black tracking-wide leading-tight">${act.label}</span>
-      ${act.sublabel ? `<span class="text-[11px] font-bold opacity-85 mt-1 tracking-widest">${act.sublabel}</span>` : ''}
-      <div class="cooldown-bar absolute bottom-0 left-0 h-2 bg-white/80 w-0"></div>
+      ${act.sublabel ? `<span class="text-[11px] font-extrabold opacity-90 mt-1 tracking-widest">${act.sublabel}</span>` : ''}
+      <div class="cooldown-bar absolute bottom-0 left-0 h-2.5 bg-white/85 w-0"></div>
     `;
     bindTriggerButton(btn, act);
     actionsContainer.appendChild(btn);
@@ -172,8 +173,12 @@ ws.addEventListener('message', (event) => {
     case MSG.JOIN_OK:
       myPlayer = msg.player;
       currentGame = msg.game;
-      playerColorDot.style.background = myPlayer.color;
+      waitingPlayerCard.style.borderColor = myPlayer.color;
+      waitingSlotLabel.textContent = `P${myPlayer.slot + 1}`;
+      playerAvatar.style.background = myPlayer.color;
+      playerAvatar.textContent = (myPlayer.nickname || 'P').charAt(0).toUpperCase();
       playerNameBadge.textContent = myPlayer.nickname;
+
       ctrlColorDot.style.background = myPlayer.color;
       ctrlPlayerName.textContent = myPlayer.nickname;
       waitingGameName.textContent = currentGame?.name || 'Menunggu...';
